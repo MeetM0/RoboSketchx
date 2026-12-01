@@ -216,6 +216,7 @@
           <div class="row">
             <button id="listen">Start listening</button>
             <button class="secondary" id="stop">Stop drawing</button>
+            <button class="secondary" id="replay" disabled>Hear what it heard</button>
           </div>
           <label for="text">Or type (no wake word needed)</label>
           <form class="row" id="typed">
@@ -308,6 +309,7 @@
       let recorded = 0;
       let quiet = 0;
       let pending = new Float32Array(0);
+      let lastRecording = null; // the last WAV sent, to check what the robot heard
 
       function rms(frame) {
         let sum = 0;
@@ -367,6 +369,8 @@
           samples.set(c, at);
           at += c.length;
         }
+        lastRecording = toWav(samples);
+        $('replay').disabled = false;
         sendSpeech(samples);
       }
 
@@ -611,6 +615,23 @@
       }
 
       $('stop').addEventListener('click', stopDrawing);
+      $('replay').addEventListener('click', async () => {
+        if (!lastRecording) return;
+        const ctx = audio?.ctx ?? new AudioContext();
+        busy = true;
+        try {
+          const buffer = await ctx.decodeAudioData(lastRecording.buffer.slice(0));
+          const src = ctx.createBufferSource();
+          src.buffer = buffer;
+          src.connect(ctx.destination);
+          await new Promise((done) => {
+            src.onended = done;
+            src.start();
+          });
+        } finally {
+          busy = false;
+        }
+      });
       clearPaper(210, 297);
     </script>
   </body>

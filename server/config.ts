@@ -26,7 +26,11 @@ export type ServerConfig = {
   /** After the robot answers, the next turn needs no wake word for this long. */
   followUpMs: number;
   /** Speech to text: an OpenAI-compatible transcription endpoint (Groq by default). */
-  stt: { url: string; apiKey: string; model: string; language?: string };
+  /**
+   * `language`: what the children speak ("en" by default; "auto" lets Whisper guess, which often
+   * goes wrong on short phrases). `prompt`: words to expect, such as the robot's name.
+   */
+  stt: { url: string; apiKey: string; model: string; language?: string; prompt?: string };
   /**
    * Text to speech: "api" (an OpenAI-compatible speech endpoint) or "say" (the voice built into
    * macOS: free, offline, no key).
@@ -61,7 +65,11 @@ export function loadConfig(): ServerConfig {
       url: process.env.STT_URL ?? 'https://api.groq.com/openai/v1/audio/transcriptions',
       apiKey: process.env.STT_API_KEY ?? groqKey,
       model: process.env.STT_MODEL ?? 'whisper-large-v3-turbo',
-      language: process.env.STT_LANGUAGE || undefined,
+      language:
+        process.env.STT_LANGUAGE === 'auto' ? undefined : (process.env.STT_LANGUAGE ?? 'en'),
+      prompt:
+        process.env.STT_PROMPT ??
+        'RoboSketch, draw a cat. RoboSketch, write my name. What is seven times eight? Stop.',
     },
     tts: {
       engine: ttsEngine,

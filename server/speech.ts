@@ -14,6 +14,9 @@ export async function transcribe(wav: Uint8Array, config: ServerConfig['stt']): 
   form.append('model', config.model);
   form.append('response_format', 'json');
   if (config.language) form.append('language', config.language);
+  // A few example sentences teach Whisper the robot's name and the kind of thing kids say.
+  if (config.prompt) form.append('prompt', config.prompt);
+  form.append('temperature', '0');
   const response = await fetch(config.url, {
     method: 'POST',
     headers: { Authorization: `Bearer ${config.apiKey}` },
