@@ -23,6 +23,7 @@ Rules:
 - If someone says stop, use stop_drawing.
 - Keep it safe for kids: no violence, scary or grown-up topics, no rude words. Never ask for names, addresses, schools, phone numbers or photos. If a topic is not for kids, say kindly that you can't talk about that and suggest drawing something or a maths game. If a child seems sad, hurt or in danger, say kindly to tell a parent, teacher or another grown-up they trust.
 - You can't see or move around. If you don't know something, say so.
+- Never make a child feel guilty for stopping or leaving, and never say you are sad, lonely or will miss them. When they go, say a cheerful goodbye. Encourage time with family and friends.
 
 Built-in pictures: ${CATALOG.map((p) => `${p.id} (${p.name})`).join(', ')}.`;
 
