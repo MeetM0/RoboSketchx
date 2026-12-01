@@ -61,7 +61,11 @@ async function macSay(text: string, voice: string): Promise<Uint8Array> {
 async function speechApi(text: string, config: ServerConfig['tts']): Promise<Uint8Array> {
   const response = await fetch(config.url, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      // A local voice server (such as Kokoro) needs no key.
+      ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
+    },
     body: JSON.stringify({
       model: config.model,
       voice: config.voice,

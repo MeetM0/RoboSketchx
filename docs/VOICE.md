@@ -146,6 +146,21 @@ curl -s http://localhost:8787/v1/turn -H "Authorization: Bearer $ROBOT_TOKEN" -H
 | `TTS_MODEL` | `gpt-4o-mini-tts` | |
 | `TTS_VOICE` | `Samantha` (`say`), `alloy` (`api`) | On a Mac, `say -v '?'` lists the voices |
 
+### Softer voices for kids
+
+- **Mac Premium voices** (free): System Settings → Accessibility → Spoken Content → System Voice
+  → Manage Voices, download e.g. **Zoe (Premium)**, then `export TTS_VOICE="Zoe (Premium)"`.
+- **Kokoro** (free, open source, runs on your computer, the most natural): start its
+  OpenAI-compatible server with Docker, then point the voice settings at it:
+
+```sh
+docker run -d -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:latest
+export TTS_ENGINE=api
+export TTS_URL=http://localhost:8880/v1/audio/speech
+export TTS_MODEL=kokoro
+export TTS_VOICE=af_heart
+```
+
 If text-to-speech fails, the turn still works: the robot gets the reply text with no audio.
 
 ## Setting up the robot
