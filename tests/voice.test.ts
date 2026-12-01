@@ -1,0 +1,210 @@
+import type Anthropic from '@anthropic-ai/sdk';
+import assert from 'node:assert/strict';
+import type { AddressInfo } from 'node:net';
+import { test } from 'node:test';
+
+import { DEFAULT_PLOTTER_SETTINGS } from '../lib/plot';
+import { runAction } from '../server/actions';
+import { level, readWav, resample, writeWav } from '../server/audio';
+import { Brain, type MessagesClient } from '../server/brain';
+import type { ServerConfig } from '../server/config';
+import { createApp, type TurnResponse } from '../server/index';
+
+const settings = DEFAULT_PLOTTER_SETTINGS;
+
+function tone(rate: number, seconds: number, amplitude = 0.3) {
+  const samples = new Int16Array(Math.round(rate * seconds));
+  for (let i = 0; i < samples.length; i++) {
+    samples[i] = Math.round(amplitude * 32767 * Math.sin((2 * Math.PI * 440 * i) / rate));
+  }
+  return { sampleRate: rate, samples };
+}
+
+/** A fake Claude that replays scripted responses and records the requests it got. */
+function fakeClient(responses: Partial<Anthropic.Beta.BetaMessage>[]) {
+  const requests: Anthropic.Beta.MessageCreateParamsNonStreaming[] = [];
+  const client: MessagesClient = {
+    beta: {
+      messages: {
+        create: async (body) => {
+          requests.push(structuredClone(body));
+          const next = responses.shift();
+          if (!next) throw new Error('No more scripted responses.');
+          return { stop_reason: 'end_turn', content: [], ...next } as Anthropic.Beta.BetaMessage;
+        },
+      },
+    },
+  };
+  return { client, requests };
+}
+
+const text = (t: string) =>
+  ({ type: 'text', text: t, citations: null }) as Anthropic.Beta.BetaTextBlock;
+const toolUse = (id: string, name: string, input: unknown) =>
+  ({ type: 'tool_use', id, name, input }) as Anthropic.Beta.BetaToolUseBlock;
+
+test('voice: WAV round-trips, resamples to 16 kHz and measures loudness', () => {
+  const pcm = resample(readWav(writeWav(tone(24000, 0.5))), 16000);
+  assert.equal(pcm.sampleRate, 16000);
+  assert.equal(pcm.samples.length, 8000);
+  assert.ok(Math.abs(level(pcm.samples) - 0.3 / Math.SQRT2) < 0.02, 'loudness kept');
+  assert.equal(level(new Int16Array(100)), 0);
+});
+
+test('voice: drawing actions make G-code that passes the safety check', () => {
+  const picture = runAction('draw_picture', { picture: 'cat' }, settings);
+  assert.equal(picture.isError, false);
+  assert.ok(picture.action?.type === 'draw' && picture.action.gcode.includes('G1'));
+
+  const sketch = runAction(
+    'draw_sketch',
+    { title: 'a kite', paths: ['M50 5 L80 40 L50 90 L20 40 Z', 'M50 90 Q60 95 55 99'] },
+    settings
+  );
+  assert.equal(sketch.isError, false, sketch.summary);
+
+  const words = runAction('write_text', { text: 'Hello!', font: 'cursive' }, settings);
+  assert.equal(words.isError, false, words.summary);
+
+  assert.deepEqual(runAction('stop_drawing', {}, settings).action, { type: 'stop' });
+  assert.equal(
+    runAction('draw_sketch', { title: 'x', paths: ['nonsense'] }, settings).isError,
+    true
+  );
+  assert.equal(runAction('draw_picture', { picture: 'unicorn' }, settings).isError, true);
+});
+
+test('voice: a turn speaks the reply, queues the drawing, and sends its result next turn', async () => {
+  const { client, requests } = fakeClient([
+    {
+      stop_reason: 'tool_use',
+      content: [text('Sure, drawing a cat!'), toolUse('t1', 'draw_picture', { picture: 'cat' })],
+    },
+    { content: [text('It is a happy cat.')] },
+  ]);
+  const brain = new Brain(client, { model: 'claude-opus-5-5', effort: 'low', settings });
+  const first = await brain.turn('r1', 'draw a cat');
+  assert.equal(first.reply, 'Sure, drawing a cat!');
+  assert.equal(first.actions[0]?.type, 'draw');
+  assert.equal(requests.length, 1, 'one model call');
+
+  await brain.turn('r1', 'is it happy?');
+  const lastUser = requests[1].messages.at(-1)!;
+  assert.ok(Array.isArray(lastUser.content));
+  assert.equal(lastUser.content[0].type, 'tool_result', 'the action result comes first');
+  assert.equal(lastUser.content[1].type, 'text');
+  assert.equal(requests[1].fallbacks, 'default');
+});
+
+test('voice: a failed action is retried once; a refusal gets a polite fallback', async () => {
+  const { client, requests } = fakeClient([
+    {
+      stop_reason: 'tool_use',
+      content: [toolUse('t1', 'draw_sketch', { title: 'x', paths: ['bad'] })],
+    },
+    {
+      stop_reason: 'tool_use',
+      content: [
+        text('Here is a star.'),
+        toolUse('t2', 'draw_sketch', {
+          title: 'a star',
+          paths: ['M50 5 L61 39 L97 39 L68 61 L79 95 L50 74 L21 95 L32 61 L3 39 L39 39 Z'],
+        }),
+      ],
+    },
+    { stop_reason: 'refusal', content: [] },
+    { content: [text('Hello again.')] },
+  ]);
+  const brain = new Brain(client, { model: 'claude-haiku-5-5', effort: 'low', settings });
+  const retried = await brain.turn('r2', 'draw a star');
+  assert.equal(requests.length, 2);
+  assert.equal(retried.actions.length, 1);
+  assert.equal(retried.reply, 'Here is a star.');
+  assert.equal(requests[0].fallbacks, undefined, 'no fallbacks on models without them');
+
+  const refused = await brain.turn('r2', 'something not allowed');
+  assert.match(refused.reply, /Sorry/);
+  assert.deepEqual(refused.actions, []);
+
+  // The refused turn is undone: the next request still answers the star drawing first.
+  await brain.turn('r2', 'hello');
+  const last = requests[3].messages;
+  assert.equal(last.length, 5, 'user, assistant, user (retry), assistant, user');
+  const lastUser = last.at(-1)!;
+  assert.ok(Array.isArray(lastUser.content));
+  assert.equal(lastUser.content[0].type, 'tool_result');
+});
+
+test('voice: the server answers typed and spoken turns and serves the files', async () => {
+  const { client } = fakeClient([
+    {
+      stop_reason: 'tool_use',
+      content: [text('Writing hi.'), toolUse('t1', 'write_text', { text: 'Hi', font: 'print' })],
+    },
+  ]);
+  const config: ServerConfig = {
+    port: 0,
+    robotToken: 'secret',
+    claudeModel: 'claude-opus-5-5',
+    claudeEffort: 'low',
+    stt: { url: 'https://stt.test/transcribe', apiKey: 'k', model: 'm' },
+    tts: { url: 'https://tts.test/speech', apiKey: 'k', model: 'm', voice: 'v' },
+  };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.startsWith('https://stt.test')) return Response.json({ text: 'stop' });
+    if (url.startsWith('https://tts.test'))
+      return new Response(Uint8Array.from(writeWav(tone(24000, 0.2))));
+    return realFetch(input, init);
+  }) as typeof fetch;
+  const server = createApp(
+    config,
+    new Brain(client, { model: 'claude-opus-5-5', effort: 'low', settings })
+  );
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const auth = { Authorization: 'Bearer secret', 'X-Robot-Id': 'r3' };
+  try {
+    assert.equal((await realFetch(`${base}/v1/text`, { method: 'POST', body: '{}' })).status, 401);
+
+    const typed = (await (
+      await realFetch(`${base}/v1/text`, {
+        method: 'POST',
+        headers: auth,
+        body: JSON.stringify({ text: 'write hi' }),
+      })
+    ).json()) as TurnResponse;
+    assert.equal(typed.reply, 'Writing hi.');
+    assert.ok(typed.draw && typed.speech);
+    const gcode = await (await realFetch(base + typed.draw.gcode, { headers: auth })).text();
+    assert.match(gcode, /^; RoboSketch/);
+    const speech = new Uint8Array(
+      await (await realFetch(base + typed.speech, { headers: auth })).arrayBuffer()
+    );
+    assert.equal(readWav(speech).sampleRate, 16000);
+
+    const spoken = (await (
+      await realFetch(`${base}/v1/turn`, {
+        method: 'POST',
+        headers: auth,
+        body: Uint8Array.from(writeWav(tone(16000, 0.5))),
+      })
+    ).json()) as TurnResponse;
+    assert.equal(spoken.heard, 'stop');
+    assert.equal(spoken.stop, true, '"stop" stops without asking the model');
+
+    const silent = (await (
+      await realFetch(`${base}/v1/turn`, {
+        method: 'POST',
+        headers: auth,
+        body: Uint8Array.from(writeWav({ sampleRate: 16000, samples: new Int16Array(8000) })),
+      })
+    ).json()) as TurnResponse;
+    assert.equal(silent.heard, '');
+    assert.equal(silent.speech, null);
+  } finally {
+    globalThis.fetch = realFetch;
+    server.close();
+  }
+});

@@ -60,7 +60,9 @@ lib/                 The engine: pure TypeScript, no React, no device APIs. Runs
   plot/                settings, plan, gcode, svg, validate
   robot/               protocol (packets), sender (flow control), job (outcome), stop (safe stop)
   base64.ts
-tests/               node:test suites for lib/ (npm test)
+server/              Voice server: speech → Claude → drawing + spoken reply (docs/VOICE.md)
+firmware/            ESP32-S3 voice firmware: listens, speaks, streams G-code to GRBL
+tests/               node:test suites for lib/ and server/ (npm test)
 scripts/             export-catalog (writes catalog/*.gcode), build-fonts (regenerates font data)
 catalog/             Ready-made G-code and SVG for the built-in pictures (A4)
 docs/                This file, DESIGN.md (UX and design system), AUDIT.md (correctness audit)

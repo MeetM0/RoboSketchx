@@ -51,6 +51,7 @@ except Bluetooth (`npx expo start --go`). Before pushing, run `npm run check`.
 | `state/` | App-wide state, saved on the device: plotter settings, robot connection and job, appearance |
 | `platform/` | Device APIs: Bluetooth (native and web), image picker, photo resize, file sharing |
 | `lib/` | The engine, pure TypeScript and tested in Node: `geometry/`, `sources/{photo,text,catalog}`, `plot/`, `robot/` |
+| `server/`, `firmware/` | Voice control: talk to the robot and it answers and draws. See [`docs/VOICE.md`](docs/VOICE.md) |
 | `tests/` | `npm test` |
 | `scripts/`, `catalog/` | `npm run export-catalog` writes ready-made A4 G-code + SVG for the gallery pictures |
 

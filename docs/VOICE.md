@@ -1,0 +1,134 @@
+# Talking to the robot
+
+The robot listens, understands what you say, answers out loud, and draws when you ask it to.
+"Draw a cat", "write happy birthday in cursive", "draw a rocket", "what can you draw?",
+"stop".
+
+## How it works
+
+The ESP32-S3 on the robot can't run a language model: it has 8 MB of PSRAM, and even a small
+model needs gigabytes. So the robot does the listening, speaking and drawing, and a small
+server on your network (or in the cloud) does the thinking.
+
+```
+ Robot (ESP32-S3)                         Voice server (npm run voice-server)
+ ────────────────                         ───────────────────────────────────
+ mic → hears speech, records until
+ you pause (energy detector)
+        │  POST /v1/turn  (16 kHz WAV)
+        └──────────────────────────────▶  1. speech → text      Groq Whisper (whisper-large-v3-turbo)
+                                          2. text → decision     Claude, with four tools:
+                                               draw_picture   a built-in gallery picture
+                                               draw_sketch    a simple line drawing it invents (SVG paths)
+                                               write_text     text in one of the app's fonts
+                                               stop_drawing
+                                          3. drawing → G-code    the app's own lib/ code, safety-checked
+                                          4. reply → speech      text-to-speech, 16 kHz WAV
+        ┌──────────────────────────────  JSON: heard, reply, speech URL, drawing URL, stop
+        ▼
+ GET speech → plays it on the speaker
+ GET G-code → streams it to the GRBL
+ controller over UART, one line per "ok"
+ keeps listening while it draws, so "stop" works mid-drawing
+```
+
+- **One model call per turn** keeps the answer quick: the model speaks and chooses an action in
+  the same reply. The action's result (done, or why not) goes to the model with your next
+  sentence. Only a failed action (for example a drawing that would leave the paper) gets an
+  immediate second call, so the model can fix it or explain.
+- **"Stop"** said on its own stops the robot at once, without asking the model. The robot then
+  does what the app's Stop button does (`lib/robot/stop.ts`): feed hold, soft reset, unlock,
+  pen up.
+- **Memory**: each robot has its own conversation. It is forgotten after 5 minutes of quiet or
+  30 turns.
+- **Safety**: every drawing goes through the same G-code generator as the app and is checked
+  against the plotter invariants that keep the machine safe (`lib/plot/validate.ts`: feeds,
+  no rapid moves with the pen down, header and footer, everything inside the paper margins).
+  Invented drawings are limited to 40 paths and text to 200 characters.
+- The camera isn't used yet.
+
+| Code | What it does |
+| --- | --- |
+| `server/index.ts` | HTTP server: routes, robot token, the "stop" fast path |
+| `server/brain.ts` | The conversation with Claude: system prompt, tools, history |
+| `server/actions.ts` | The tools: picture, sketch or text → checked G-code |
+| `server/speech.ts` | Speech to text and text to speech (any OpenAI-compatible API) |
+| `server/audio.ts` | WAV reading and writing, resampling to 16 kHz |
+| `firmware/robosketch-voice/` | The ESP32-S3 firmware (Arduino) |
+| `tests/voice.test.ts` | Tests with a fake Claude and fake speech services, so no keys are needed |
+
+## Running the server
+
+You need three API keys: Anthropic (Claude), Groq (speech to text), and OpenAI (text to
+speech). Keep them in environment variables, never in the repository.
+
+```sh
+export ANTHROPIC_API_KEY=...
+export GROQ_API_KEY=...
+export OPENAI_API_KEY=...
+export ROBOT_TOKEN=$(openssl rand -hex 16)
+npm run voice-server
+```
+
+Try it without the robot, typing instead of talking:
+
+```sh
+curl -s http://localhost:8787/v1/text -H "Authorization: Bearer $ROBOT_TOKEN" -H "Content-Type: application/json" -d '{"text":"draw a cat"}'
+```
+
+The answer has the reply text, plus links to the reply audio and the G-code, which you can
+fetch the same way:
+
+```sh
+curl -s http://localhost:8787/v1/files/<id> -H "Authorization: Bearer $ROBOT_TOKEN" -o reply.wav
+```
+
+Or send a recording (16-bit WAV; any sample rate):
+
+```sh
+curl -s http://localhost:8787/v1/turn -H "Authorization: Bearer $ROBOT_TOKEN" -H "Content-Type: audio/wav" --data-binary @hello.wav
+```
+
+### Settings (environment variables)
+
+| Variable | Default | |
+| --- | --- | --- |
+| `ROBOT_TOKEN` | (required) | Shared secret the robot sends; set the same in the firmware |
+| `PORT` | `8787` | |
+| `ANTHROPIC_API_KEY` | (required) | |
+| `CLAUDE_MODEL` | `claude-opus-5-5` | `claude-haiku-5-5` is much cheaper and quicker, with simpler drawings |
+| `CLAUDE_EFFORT` | `low` | `low` keeps spoken answers fast; `medium` or `high` for more careful drawings |
+| `GROQ_API_KEY` or `STT_API_KEY` | (required) | |
+| `STT_URL` | Groq's `/openai/v1/audio/transcriptions` | Any OpenAI-compatible transcription endpoint |
+| `STT_MODEL` | `whisper-large-v3-turbo` | |
+| `STT_LANGUAGE` | (auto) | e.g. `en`; setting it makes short phrases more reliable |
+| `OPENAI_API_KEY` or `TTS_API_KEY` | (required) | |
+| `TTS_URL` | OpenAI's `/v1/audio/speech` | Any OpenAI-compatible speech endpoint that can return WAV |
+| `TTS_MODEL` | `gpt-4o-mini-tts` | |
+| `TTS_VOICE` | `alloy` | |
+
+If text-to-speech fails, the turn still works: the robot gets the reply text with no audio.
+
+## Setting up the robot
+
+1. Wire an I2S microphone (INMP441, or a PDM mic), an I2S amplifier (MAX98357A) with a speaker,
+   and the plotter's GRBL controller (its RX/TX to two free GPIOs, common ground).
+2. In the Arduino IDE: install the **esp32** boards package (version 3.x) and the
+   **ArduinoJson** library (version 7).
+3. Copy `firmware/robosketch-voice/config.example.h` to `config.h` (git-ignored) and fill in
+   Wi-Fi, the server address, `ROBOT_TOKEN` and your pins. The example pins are a guess: check
+   your board's pinout, especially on camera boards.
+4. Board: **ESP32S3 Dev Module**, PSRAM **OPI PSRAM**, Flash Size **16MB**. Upload, then open
+   the Serial Monitor at 115200 to watch what it hears and says.
+
+The robot sends the server's token over the network. On your own Wi-Fi plain `http` is fine;
+for a server on the internet, put it behind `https` and set `SERVER_CA` in `config.h`.
+
+## Not verified yet
+
+- The firmware hasn't been compiled or run on a board: the Arduino and Espressif download hosts
+  were blocked where it was written. Expect a round of fixes on first build, mostly pins and
+  microphone gain (`MIC_SHIFT`).
+- The Groq and OpenAI endpoints and model names come from their public APIs as last known, not
+  from a live call. All are settable with the variables above.
+- The server tests use a fake Claude; a real conversation needs the keys above.

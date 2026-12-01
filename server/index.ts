@@ -1,0 +1,152 @@
+import Anthropic from '@anthropic-ai/sdk';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+
+import { DEFAULT_PLOTTER_SETTINGS, penUpLine } from '../lib/plot';
+import { readWav, level } from './audio';
+import { Brain, type TurnResult } from './brain';
+import { loadConfig, type ServerConfig } from './config';
+import { synthesize, transcribe } from './speech';
+import * as store from './store';
+
+// RoboSketch voice server. The robot records what it hears, POSTs it here, and gets back what
+// to say (a WAV to play) and what to draw (G-code to stream). See server/README.md.
+
+/** Longest recording accepted: 60 s of 16 kHz 16-bit mono. */
+const MAX_AUDIO_BYTES = 2 * 1024 * 1024 + 44;
+/** Quieter than this (RMS, 0..1) is silence or noise: nothing is sent for transcription. */
+const SILENCE_LEVEL = 0.004;
+/** Said alone, these stop the robot at once, without waiting for the model. */
+const STOP_WORDS = /^(stop|halt|freeze|cancel|stop drawing|stop it)[.!]*$/i;
+
+export type TurnResponse = {
+  heard: string;
+  reply: string;
+  /** URL of the reply as a 16 kHz mono WAV, or null if there is nothing to say or TTS failed. */
+  speech: string | null;
+  /** A drawing to start, or null. */
+  draw: { title: string; gcode: string; lines: number } | null;
+  /** Stop the drawing in progress and lift the pen. */
+  stop: boolean;
+  /** The G-code line that lifts the pen, for stopping (the plotter settings decide it). */
+  penUp: string;
+};
+
+export function createApp(config: ServerConfig, brain: Brain) {
+  async function answer(robotId: string, heard: string): Promise<TurnResponse> {
+    let result: TurnResult;
+    if (!heard) result = { reply: '', actions: [] };
+    else if (STOP_WORDS.test(heard.trim()))
+      result = { reply: 'Stopping.', actions: [{ type: 'stop' }] };
+    else result = await brain.turn(robotId, heard);
+
+    const draw = [...result.actions].reverse().find((a) => a.type === 'draw');
+    let speech: string | null = null;
+    if (result.reply) {
+      try {
+        speech = `/v1/files/${store.put(await synthesize(result.reply, config.tts), 'audio/wav')}`;
+      } catch (e) {
+        console.error(e instanceof Error ? e.message : e);
+      }
+    }
+    return {
+      heard,
+      reply: result.reply,
+      speech,
+      draw:
+        draw && draw.type === 'draw'
+          ? {
+              title: draw.title,
+              gcode: `/v1/files/${store.put(draw.gcode, 'text/plain')}`,
+              lines: draw.gcode.split('\n').length,
+            }
+          : null,
+      stop: result.actions.some((a) => a.type === 'stop'),
+      penUp: penUpLine(DEFAULT_PLOTTER_SETTINGS),
+    };
+  }
+
+  async function handle(req: IncomingMessage, res: ServerResponse) {
+    const url = new URL(req.url ?? '/', 'http://robot');
+    if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true });
+    if (req.headers.authorization !== `Bearer ${config.robotToken}`) {
+      return send(res, 401, { error: 'Wrong or missing robot token.' });
+    }
+    const robotId = String(req.headers['x-robot-id'] ?? 'robot');
+
+    if (req.method === 'GET' && url.pathname.startsWith('/v1/files/')) {
+      const file = store.get(url.pathname.slice('/v1/files/'.length));
+      if (!file) return send(res, 404, { error: 'Expired or unknown file.' });
+      res.writeHead(200, { 'Content-Type': file.type, 'Content-Length': file.body.length });
+      return res.end(file.body);
+    }
+    if (req.method === 'POST' && url.pathname === '/v1/turn') {
+      const wav = await readBody(req, MAX_AUDIO_BYTES);
+      if (!wav) return send(res, 413, { error: 'Recording too long.' });
+      let heard = '';
+      try {
+        if (level(readWav(wav).samples) >= SILENCE_LEVEL) heard = await transcribe(wav, config.stt);
+      } catch (e) {
+        return send(res, 400, { error: e instanceof Error ? e.message : String(e) });
+      }
+      return send(res, 200, await answer(robotId, heard));
+    }
+    if (req.method === 'POST' && url.pathname === '/v1/text') {
+      // The same as a spoken turn, typed: for testing without a microphone.
+      const body = await readBody(req, 64 * 1024);
+      const text = body ? String(JSON.parse(new TextDecoder().decode(body)).text ?? '') : '';
+      return send(res, 200, await answer(robotId, text.trim()));
+    }
+    send(res, 404, { error: 'Not found.' });
+  }
+
+  return createServer((req, res) => {
+    handle(req, res).catch((e) => {
+      console.error(e);
+      if (!res.headersSent) send(res, 502, { error: describeError(e) });
+    });
+  });
+}
+
+function describeError(e: unknown) {
+  if (e instanceof Anthropic.RateLimitError) return 'The AI is busy, try again in a moment.';
+  if (e instanceof Anthropic.APIConnectionError) return 'Could not reach the AI.';
+  if (e instanceof Anthropic.APIError) return `AI error ${e.status}.`;
+  return e instanceof Error ? e.message : String(e);
+}
+
+function send(res: ServerResponse, status: number, body: unknown) {
+  const json = JSON.stringify(body);
+  res.writeHead(status, {
+    'Content-Type': 'application/json',
+    'Content-Length': Buffer.byteLength(json),
+  });
+  res.end(json);
+}
+
+/** The request body, or null if it is bigger than `limit`. */
+function readBody(req: IncomingMessage, limit: number): Promise<Uint8Array | null> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let tooBig = false;
+    req.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > limit) tooBig = true;
+      else chunks.push(chunk);
+    });
+    req.on('end', () => resolve(tooBig ? null : new Uint8Array(Buffer.concat(chunks))));
+    req.on('error', reject);
+  });
+}
+
+if (require.main === module) {
+  const config = loadConfig();
+  const brain = new Brain(new Anthropic(), {
+    model: config.claudeModel,
+    effort: config.claudeEffort,
+    settings: DEFAULT_PLOTTER_SETTINGS,
+  });
+  createApp(config, brain).listen(config.port, () => {
+    console.log(`RoboSketch voice server on port ${config.port} (${config.claudeModel})`);
+  });
+}
