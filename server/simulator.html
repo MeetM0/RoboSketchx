@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Virtual RoboSketch</title>
+    <style>
+      :root {
+        --bg: #f4f1ea;
+        --panel: #ffffff;
+        --ink: #1f2430;
+        --muted: #6b7180;
+        --line: #e3ded3;
+        --accent: #3b6cff;
+        --accent-soft: #e6ecff;
+        --ok: #1f9d6b;
+        --warn: #c47a00;
+        --paper: #fffdf8;
+        --pen: #1f2430;
+        --travel: #c9cfdc;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #15171c;
+          --panel: #1e2128;
+          --ink: #eef0f5;
+          --muted: #9aa1b2;
+          --line: #2f333d;
+          --accent: #7c9bff;
+          --accent-soft: #263154;
+          --ok: #45c995;
+          --warn: #e0a23a;
+          --paper: #f7f4ec;
+          --pen: #1f2430;
+          --travel: #c9cfdc;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 16px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif;
+      }
+      main {
+        max-width: 1100px;
+        margin: 0 auto;
+        padding: 24px 16px 48px;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 24px;
+      }
+      @media (max-width: 800px) {
+        main {
+          grid-template-columns: 1fr;
+        }
+      }
+      h1 {
+        font-size: 24px;
+        margin: 0 0 4px;
+      }
+      .sub {
+        color: var(--muted);
+        margin: 0 0 20px;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 16px;
+      }
+      .status {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 16px;
+      }
+      .face {
+        width: 56px;
+        height: 56px;
+        border-radius: 50%;
+        background: var(--accent-soft);
+        display: grid;
+        place-items: center;
+        font-size: 28px;
+        transition: transform 0.15s;
+      }
+      .face.hearing {
+        transform: scale(1.12);
+      }
+      #state {
+        font-weight: 600;
+        font-size: 18px;
+      }
+      #level {
+        height: 6px;
+        border-radius: 3px;
+        background: var(--line);
+        overflow: hidden;
+        margin-top: 6px;
+        width: 180px;
+      }
+      #level > div {
+        height: 100%;
+        width: 0;
+        background: var(--accent);
+      }
+      button {
+        font: inherit;
+        font-weight: 600;
+        border: 0;
+        border-radius: 12px;
+        padding: 12px 16px;
+        background: var(--accent);
+        color: #fff;
+        cursor: pointer;
+      }
+      button.secondary {
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      input {
+        font: inherit;
+        flex: 1;
+        min-width: 0;
+        padding: 11px 12px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--bg);
+        color: var(--ink);
+      }
+      label {
+        display: block;
+        font-size: 14px;
+        color: var(--muted);
+        margin: 12px 0 6px;
+      }
+      #log {
+        margin-top: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        max-height: 420px;
+        overflow-y: auto;
+      }
+      .msg {
+        padding: 10px 12px;
+        border-radius: 12px;
+        max-width: 90%;
+        overflow-wrap: anywhere;
+      }
+      .msg.you {
+        align-self: flex-end;
+        background: var(--accent-soft);
+      }
+      .msg.robot {
+        align-self: flex-start;
+        background: var(--bg);
+        border: 1px solid var(--line);
+      }
+      .msg.note {
+        align-self: center;
+        color: var(--muted);
+        font-size: 14px;
+      }
+      .paper-wrap {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+      canvas {
+        width: 100%;
+        max-width: 460px;
+        height: auto;
+        background: var(--paper);
+        border-radius: 4px;
+        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
+      }
+      #drawing {
+        margin-top: 12px;
+        color: var(--muted);
+        font-size: 14px;
+        min-height: 20px;
+        text-align: center;
+      }
+      details {
+        margin-top: 16px;
+        color: var(--muted);
+        font-size: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section>
+        <h1>Virtual RoboSketch</h1>
+        <p class="sub">
+          The robot without the hardware: your microphone and speakers, and the paper on screen.
+          Say "RoboSketch, draw a cat".
+        </p>
+        <div class="card">
+          <div class="status">
+            <div class="face" id="face">🤖</div>
+            <div>
+              <div id="state">Not listening</div>
+              <div id="level"><div></div></div>
+            </div>
+          </div>
+          <div class="row">
+            <button id="listen">Start listening</button>
+            <button class="secondary" id="stop">Stop drawing</button>
+          </div>
+          <label for="text">Or type (no wake word needed)</label>
+          <form class="row" id="typed">
+            <input id="text" placeholder="draw a rocket" autocomplete="off" />
+            <button>Send</button>
+          </form>
+          <div id="log"></div>
+          <details>
+            <summary>Settings</summary>
+            <label for="token">Robot token (ROBOT_TOKEN in .env)</label>
+            <input id="token" type="password" autocomplete="off" />
+            <label for="speed">Drawing speed</label>
+            <input id="speed" type="range" min="1" max="20" value="5" />
+          </details>
+        </div>
+      </section>
+      <section class="paper-wrap">
+        <canvas id="paper" width="840" height="1188"></canvas>
+        <div id="drawing"></div>
+      </section>
+    </main>
+    <script>
+      'use strict';
+      // Mirrors firmware/robosketch-voice: the same voice detector, the same server calls, and
+      // the G-code drawn the way the plotter would draw it.
+
+      const RATE = 16000;
+      const FRAME = 320; // 20 ms
+      const PRE_ROLL_FRAMES = 15;
+      const MAX_SAMPLES = RATE * 10;
+      const START_FRAMES = 3;
+      const END_FRAMES = 40;
+      const MIN_SAMPLES = (RATE * 4) / 10;
+      const MIN_LEVEL = 0.01;
+      const START_RATIO = 3;
+      const END_RATIO = 2;
+      const ROBOT_ID = 'virtual-robot';
+
+      const $ = (id) => document.getElementById(id);
+      const store = {
+        get: (k) => {
+          try {
+            return localStorage.getItem(k) || '';
+          } catch {
+            return '';
+          }
+        },
+        set: (k, v) => {
+          try {
+            localStorage.setItem(k, v);
+          } catch {}
+        },
+      };
+      $('token').value = store.get('robosketch.token');
+      $('token').addEventListener('change', () => store.set('robosketch.token', $('token').value));
+
+      function setState(text, hearing = false) {
+        $('state').textContent = text;
+        $('face').classList.toggle('hearing', hearing);
+      }
+      function say(kind, text) {
+        const el = document.createElement('div');
+        el.className = `msg ${kind}`;
+        el.textContent = text;
+        $('log').append(el);
+        $('log').scrollTop = $('log').scrollHeight;
+      }
+
+      // ---- Server -------------------------------------------------------------------------
+
+      function headers(extra = {}) {
+        return { Authorization: `Bearer ${$('token').value}`, 'X-Robot-Id': ROBOT_ID, ...extra };
+      }
+      async function call(path, init) {
+        const res = await fetch(path, { ...init, headers: headers(init.headers) });
+        const body = await res.json().catch(() => ({}));
+        if (res.status === 401) throw new Error('Wrong robot token: set it under Settings.');
+        if (!res.ok) throw new Error(body.error || `Server error ${res.status}`);
+        return body;
+      }
+
+      // ---- Microphone and the voice detector ----------------------------------------------
+
+      let audio = null;
+      let busy = false; // talking to the server or speaking: don't listen (as the robot)
+      let noiseFloor = 0.005;
+      const preRoll = [];
+      let loud = 0;
+      let recording = null; // Int16Array chunks while someone speaks
+      let recorded = 0;
+      let quiet = 0;
+      let pending = new Float32Array(0);
+
+      function rms(frame) {
+        let sum = 0;
+        for (const s of frame) sum += s * s;
+        return Math.sqrt(sum / frame.length);
+      }
+
+      /** Averages the browser's rate down to 16 kHz. */
+      function downsample(input, fromRate) {
+        const ratio = fromRate / RATE;
+        const out = new Float32Array(Math.floor(input.length / ratio));
+        for (let i = 0; i < out.length; i++) {
+          const start = Math.floor(i * ratio);
+          const end = Math.min(input.length, Math.floor((i + 1) * ratio));
+          let sum = 0;
+          for (let j = start; j < end; j++) sum += input[j];
+          out[i] = sum / Math.max(1, end - start);
+        }
+        return out;
+      }
+
+      function onFrame(frame) {
+        const level = rms(frame);
+        $('level').firstElementChild.style.width = `${Math.min(100, level * 600)}%`;
+        if (busy) return;
+        if (recording) {
+          recording.push(frame);
+          recorded += frame.length;
+          quiet = level < Math.max(MIN_LEVEL, noiseFloor * END_RATIO) ? quiet + 1 : 0;
+          if (quiet >= END_FRAMES || recorded >= MAX_SAMPLES) finishRecording();
+          return;
+        }
+        preRoll.push(frame);
+        if (preRoll.length > PRE_ROLL_FRAMES) preRoll.shift();
+        if (level < Math.max(MIN_LEVEL, noiseFloor * START_RATIO)) {
+          loud = 0;
+          noiseFloor = noiseFloor * 0.98 + level * 0.02;
+          return;
+        }
+        if (++loud < START_FRAMES) return;
+        recording = [...preRoll];
+        recorded = recording.length * FRAME;
+        quiet = 0;
+        setState('Hearing you…', true);
+      }
+
+      function finishRecording() {
+        const chunks = recording;
+        recording = null;
+        loud = 0;
+        preRoll.length = 0;
+        setState('Listening');
+        if (recorded < MIN_SAMPLES + PRE_ROLL_FRAMES * FRAME) return; // a noise, not speech
+        const samples = new Float32Array(recorded);
+        let at = 0;
+        for (const c of chunks) {
+          samples.set(c, at);
+          at += c.length;
+        }
+        sendSpeech(samples);
+      }
+
+      function toWav(samples) {
+        const buf = new ArrayBuffer(44 + samples.length * 2);
+        const v = new DataView(buf);
+        const text = (at, s) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+        text(0, 'RIFF');
+        v.setUint32(4, 36 + samples.length * 2, true);
+        text(8, 'WAVEfmt ');
+        v.setUint32(16, 16, true);
+        v.setUint16(20, 1, true);
+        v.setUint16(22, 1, true);
+        v.setUint32(24, RATE, true);
+        v.setUint32(28, RATE * 2, true);
+        v.setUint16(32, 2, true);
+        v.setUint16(34, 16, true);
+        text(36, 'data');
+        v.setUint32(40, samples.length * 2, true);
+        samples.forEach((s, i) =>
+          v.setInt16(44 + i * 2, Math.max(-32768, Math.min(32767, Math.round(s * 32767))), true)
+        );
+        return new Uint8Array(buf);
+      }
+
+      async function startListening() {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        });
+        const ctx = new AudioContext();
+        const source = ctx.createMediaStreamSource(stream);
+        const node = ctx.createScriptProcessor(4096, 1, 1);
+        node.onaudioprocess = (e) => {
+          const fresh = downsample(e.inputBuffer.getChannelData(0), ctx.sampleRate);
+          const all = new Float32Array(pending.length + fresh.length);
+          all.set(pending);
+          all.set(fresh, pending.length);
+          let at = 0;
+          for (; at + FRAME <= all.length; at += FRAME) onFrame(all.slice(at, at + FRAME));
+          pending = all.slice(at);
+        };
+        source.connect(node);
+        node.connect(ctx.destination); // required for the processor to run; it outputs silence
+        audio = { ctx, stream, node, source };
+        setState('Listening');
+        $('listen').textContent = 'Stop listening';
+      }
+
+      function stopListening() {
+        audio.node.disconnect();
+        audio.source.disconnect();
+        audio.stream.getTracks().forEach((t) => t.stop());
+        audio.ctx.close();
+        audio = null;
+        recording = null;
+        setState('Not listening');
+        $('listen').textContent = 'Start listening';
+        $('level').firstElementChild.style.width = '0';
+      }
+
+      $('listen').addEventListener('click', async () => {
+        try {
+          if (audio) stopListening();
+          else await startListening();
+        } catch (e) {
+          say('note', `Microphone: ${e.message}`);
+        }
+      });
+
+      // ---- A turn -------------------------------------------------------------------------
+
+      async function sendSpeech(samples) {
+        busy = true;
+        setState('Thinking…');
+        try {
+          const turn = await call('/v1/turn', {
+            method: 'POST',
+            headers: { 'Content-Type': 'audio/wav' },
+            body: toWav(samples),
+          });
+          await act(turn);
+        } catch (e) {
+          say('note', e.message);
+        } finally {
+          busy = false;
+          setState(audio ? 'Listening' : 'Not listening');
+        }
+      }
+
+      $('typed').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const text = $('text').value.trim();
+        if (!text) return;
+        $('text').value = '';
+        busy = true;
+        setState('Thinking…');
+        try {
+          await act(
+            await call('/v1/text', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ text }),
+            })
+          );
+        } catch (err) {
+          say('note', err.message);
+        } finally {
+          busy = false;
+          setState(audio ? 'Listening' : 'Not listening');
+        }
+      });
+
+      async function act(turn) {
+        if (turn.heard) say('you', turn.heard);
+        if (turn.ignored) {
+          say('note', 'Not for me (no "RoboSketch" first)');
+          return;
+        }
+        if (turn.stop) stopDrawing();
+        if (turn.draw) {
+          const res = await fetch(turn.draw.gcode, { headers: headers() });
+          if (res.ok) startDrawing(await res.text(), turn.draw.title);
+        }
+        if (turn.reply) say('robot', turn.reply);
+        if (turn.speech) {
+          setState('Speaking…');
+          await play(turn.speech);
+        }
+      }
+
+      async function play(path) {
+        const res = await fetch(path, { headers: headers() });
+        if (!res.ok) return;
+        const ctx = audio?.ctx ?? new AudioContext();
+        const buffer = await ctx.decodeAudioData(await res.arrayBuffer());
+        const src = ctx.createBufferSource();
+        src.buffer = buffer;
+        src.connect(ctx.destination);
+        await new Promise((done) => {
+          src.onended = done;
+          src.start();
+        });
+        await new Promise((r) => setTimeout(r, 200)); // the room's echo dies down
+      }
+
+      // ---- The plotter, on screen ---------------------------------------------------------
+
+      const canvas = $('paper');
+      const g = canvas.getContext('2d');
+      let job = null;
+
+      /** G-code → moves in mm: {x, y, down}. Origin bottom-left, as on the plotter. */
+      function parse(gcode) {
+        const paper = /paper (\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)mm/.exec(gcode);
+        const width = paper ? Number(paper[1]) : 210;
+        const height = paper ? Number(paper[2]) : 297;
+        let x = 0;
+        let y = 0;
+        let z = 5;
+        let downZ = null;
+        let custom = false;
+        const moves = [];
+        for (const raw of gcode.split('\n')) {
+          const line = raw.split(';')[0].trim().toUpperCase();
+          if (!line) continue;
+          if (/^M3\b/.test(line)) custom = true;
+          if (/^M5\b/.test(line)) custom = false;
+          const word = (l) => {
+            const m = new RegExp(`${l}(-?\\d+(?:\\.\\d+)?)`).exec(line);
+            return m ? Number(m[1]) : null;
+          };
+          if (!/^G[01]\b/.test(line)) continue;
+          const nz = word('Z');
+          if (nz !== null) {
+            if (line.startsWith('G1')) downZ = nz;
+            z = nz;
+          }
+          const nx = word('X');
+          const ny = word('Y');
+          if (nx === null && ny === null) continue;
+          x = nx ?? x;
+          y = ny ?? y;
+          const down = custom || (downZ !== null && z <= downZ);
+          moves.push({ x, y, down });
+        }
+        return { width, height, moves };
+      }
+
+      function clearPaper(width, height) {
+        canvas.height = Math.round((canvas.width * height) / width);
+        g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--paper');
+        g.fillRect(0, 0, canvas.width, canvas.height);
+      }
+
+      function startDrawing(gcode, title) {
+        stopDrawing();
+        const plan = parse(gcode);
+        clearPaper(plan.width, plan.height);
+        const k = canvas.width / plan.width;
+        const toPx = (p) => [p.x * k, (plan.height - p.y) * k];
+        const css = getComputedStyle(document.documentElement);
+        job = { plan, i: 0, pos: { x: 0, y: 0 }, title, toPx, css, raf: 0 };
+        $('drawing').textContent = `Drawing ${title}…`;
+        const step = () => {
+          if (!job) return;
+          const perFrame = Number($('speed').value) * 4;
+          for (let n = 0; n < perFrame && job.i < plan.moves.length; n++) {
+            const m = plan.moves[job.i++];
+            const [x0, y0] = toPx(job.pos);
+            const [x1, y1] = toPx(m);
+            g.beginPath();
+            g.moveTo(x0, y0);
+            g.lineTo(x1, y1);
+            g.lineCap = 'round';
+            if (m.down) {
+              g.strokeStyle = css.getPropertyValue('--pen');
+              g.lineWidth = 2.2;
+              g.setLineDash([]);
+            } else {
+              g.strokeStyle = css.getPropertyValue('--travel');
+              g.lineWidth = 0.8;
+              g.setLineDash([4, 6]);
+            }
+            g.stroke();
+            job.pos = m;
+          }
+          if (job.i >= plan.moves.length) {
+            $('drawing').textContent = `Done: ${title}`;
+            job = null;
+            return;
+          }
+          job.raf = requestAnimationFrame(step);
+        };
+        job.raf = requestAnimationFrame(step);
+      }
+
+      function stopDrawing() {
+        if (!job) return;
+        cancelAnimationFrame(job.raf);
+        $('drawing').textContent = `Stopped: ${job.title}`;
+        job = null;
+      }
+
+      $('stop').addEventListener('click', stopDrawing);
+      clearPaper(210, 297);
+    </script>
+  </body>
+</html>

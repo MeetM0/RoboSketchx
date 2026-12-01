@@ -61,6 +61,8 @@ server on your network (or in the cloud) does the thinking.
 | `server/actions.ts` | The tools: picture, sketch or text → checked G-code |
 | `server/speech.ts` | Speech to text and text to speech (any OpenAI-compatible API) |
 | `server/audio.ts` | WAV reading and writing, resampling to 16 kHz |
+| `server/simulator.html` | The virtual robot page, served at `/robot` |
+| `server/wake.ts` | The "RoboSketch" wake word check |
 | `firmware/robosketch-voice/` | The ESP32-S3 firmware (Arduino) |
 | `tests/voice.test.ts` | Tests with a fake Claude and fake speech services, so no keys are needed |
 
@@ -158,6 +160,14 @@ curl -s http://localhost:8787/v1/turn -H "Authorization: Bearer $ROBOT_TOKEN" -H
 | `TTS_URL` | OpenAI's `/v1/audio/speech` | Any OpenAI-compatible speech endpoint that can return WAV |
 | `TTS_MODEL` | `gpt-4o-mini-tts` | |
 | `TTS_VOICE` | `Samantha` (`say`), `alloy` (`api`) | On a Mac, `say -v '?'` lists the voices |
+
+### The virtual robot (no hardware needed)
+
+With the server running, open **http://localhost:8787/robot** in Chrome or Safari on the same
+computer. The page is the robot: it uses the computer's microphone and speakers, the same voice
+detector and server calls as the firmware, and draws each drawing on paper on screen, pen-up
+moves dotted. Enter the robot token under **Settings**, click **Start listening**, and say
+"RoboSketch, draw a cat". You can also type, without the wake word.
 
 ### The wake word
 

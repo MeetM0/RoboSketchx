@@ -182,6 +182,9 @@ test('voice: the server answers typed and spoken turns and serves the files', as
   const auth = { Authorization: 'Bearer secret', 'X-Robot-Id': 'r3' };
   try {
     assert.equal((await realFetch(`${base}/v1/text`, { method: 'POST', body: '{}' })).status, 401);
+    const page = await realFetch(`${base}/robot`);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /Virtual RoboSketch/);
 
     const typed = (await (
       await realFetch(`${base}/v1/text`, {

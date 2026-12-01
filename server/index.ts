@@ -1,5 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { join } from 'node:path';
 
 import { DEFAULT_PLOTTER_SETTINGS, penUpLine } from '../lib/plot';
 import { readWav, level } from './audio';
@@ -108,6 +110,13 @@ export function createApp(config: ServerConfig, brain: Thinker) {
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url ?? '/', 'http://robot');
     if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true });
+    // The virtual robot: a page that is the robot, with this computer's mic and speakers. It
+    // holds no secrets (it asks for the token), so it is served without one.
+    if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/robot')) {
+      const page = readFileSync(join(__dirname, 'simulator.html'));
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(page);
+    }
     if (req.headers.authorization !== `Bearer ${config.robotToken}`) {
       return send(res, 401, { error: 'Wrong or missing robot token.' });
     }
@@ -196,6 +205,7 @@ if (require.main === module) {
   createApp(config, brain).listen(config.port, () => {
     const voice = config.tts.engine === 'say' ? `Mac voice ${config.tts.voice}` : config.tts.model;
     console.log(`RoboSketch voice server on port ${config.port} (${model}, ${voice})`);
+    console.log(`Virtual robot: http://localhost:${config.port}/robot`);
     if (config.brain === 'open')
       void checkModel(config.llm).then((warning) => warning && console.warn(`\n${warning}\n`));
   });
