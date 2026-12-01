@@ -17,7 +17,8 @@ server on your network (or in the cloud) does the thinking.
  you pause (energy detector)
         │  POST /v1/turn  (16 kHz WAV)
         └──────────────────────────────▶  1. speech → text      Groq Whisper (whisper-large-v3-turbo)
-                                          2. text → decision     Claude, with four tools:
+                                          2. text → decision     a small open model (default) or Claude:
+                                               calculate      exact maths (open model)
                                                draw_picture   a built-in gallery picture
                                                draw_sketch    a simple line drawing it invents (SVG paths)
                                                write_text     text in one of the app's fonts
@@ -32,7 +33,11 @@ server on your network (or in the cloud) does the thinking.
  keeps listening while it draws, so "stop" works mid-drawing
 ```
 
-- **One model call per turn** keeps the answer quick: the model speaks and chooses an action in
+- **Two brains.** The default is a small open-source model (Llama 3.1 8B on Groq, or any model
+  on your own computer with Ollama), tuned for kids: simple words, maths done exactly by a
+  calculator tool, and child-safe rules. Claude (`BRAIN=claude`) is the bigger option for richer
+  conversation and better invented drawings.
+- **One model call per turn** (the Claude brain) keeps the answer quick: the model speaks and chooses an action in
   the same reply. The action's result (done, or why not) goes to the model with your next
   sentence. Only a failed action (for example a drawing that would leave the paper) gets an
   immediate second call, so the model can fix it or explain.
@@ -50,7 +55,9 @@ server on your network (or in the cloud) does the thinking.
 | Code | What it does |
 | --- | --- |
 | `server/index.ts` | HTTP server: routes, robot token, the "stop" fast path |
-| `server/brain.ts` | The conversation with Claude: system prompt, tools, history |
+| `server/open-brain.ts` | The kids' brain: a small open model through any OpenAI-compatible chat API |
+| `server/calculate.ts` | Exact arithmetic for the calculator tool (a small parser, never `eval`) |
+| `server/brain.ts` | The Claude brain: system prompt, tools, history |
 | `server/actions.ts` | The tools: picture, sketch or text → checked G-code |
 | `server/speech.ts` | Speech to text and text to speech (any OpenAI-compatible API) |
 | `server/audio.ts` | WAV reading and writing, resampling to 16 kHz |
@@ -59,15 +66,42 @@ server on your network (or in the cloud) does the thinking.
 
 ## Running the server
 
-You need three API keys: Anthropic (Claude), Groq (speech to text), and OpenAI (text to
-speech). Keep them in environment variables, never in the repository.
+### Cheapest: one Groq key does everything but the voice
+
+Groq runs Whisper (speech to text) and the open model, both with `GROQ_API_KEY`. The spoken
+reply uses OpenAI's text to speech. Keep keys in environment variables, never in the
+repository.
 
 ```sh
-export ANTHROPIC_API_KEY=...
 export GROQ_API_KEY=...
 export OPENAI_API_KEY=...
 export ROBOT_TOKEN=$(openssl rand -hex 16)
 npm run voice-server
+```
+
+### Free thinking: a model on your own computer with Ollama
+
+Install Ollama from ollama.com, then:
+
+```sh
+ollama pull qwen2.5:3b
+export LLM_URL=http://localhost:11434/v1/chat/completions
+export LLM_MODEL=qwen2.5:3b
+export GROQ_API_KEY=...
+export OPENAI_API_KEY=...
+export ROBOT_TOKEN=$(openssl rand -hex 16)
+npm run voice-server
+```
+
+`qwen2.5:3b` (about 2 GB) runs on most laptops; `llama3.2:3b` also works, and `qwen2.5:7b` is
+smarter if your computer has 8 GB or more of free memory. The model has to support tool
+calling.
+
+### Claude
+
+```sh
+export BRAIN=claude
+export ANTHROPIC_API_KEY=...
 ```
 
 Try it without the robot, typing instead of talking:
@@ -95,7 +129,11 @@ curl -s http://localhost:8787/v1/turn -H "Authorization: Bearer $ROBOT_TOKEN" -H
 | --- | --- | --- |
 | `ROBOT_TOKEN` | (required) | Shared secret the robot sends; set the same in the firmware |
 | `PORT` | `8787` | |
-| `ANTHROPIC_API_KEY` | (required) | |
+| `BRAIN` | `open` | `open` for the small open model, `claude` for Claude |
+| `LLM_URL` | Groq's `/openai/v1/chat/completions` | Any OpenAI-compatible chat endpoint (Ollama, LM Studio, vLLM ...) |
+| `LLM_MODEL` | `llama-3.1-8b-instant` | Must support tool calling |
+| `LLM_API_KEY` | `GROQ_API_KEY` | Not needed for Ollama |
+| `ANTHROPIC_API_KEY` | (for `BRAIN=claude`) | |
 | `CLAUDE_MODEL` | `claude-opus-5-5` | `claude-haiku-5-5` is much cheaper and quicker, with simpler drawings |
 | `CLAUDE_EFFORT` | `low` | `low` keeps spoken answers fast; `medium` or `high` for more careful drawings |
 | `GROQ_API_KEY` or `STT_API_KEY` | (required) | |
@@ -129,6 +167,11 @@ for a server on the internet, put it behind `https` and set `SERVER_CA` in `conf
 - The firmware hasn't been compiled or run on a board: the Arduino and Espressif download hosts
   were blocked where it was written. Expect a round of fixes on first build, mostly pins and
   microphone gain (`MIC_SHIFT`).
+- Small models are much less reliable than Claude: they sometimes skip a tool, ignore a rule,
+  or invent poor drawings (they do best with the built-in pictures). Maths answers are exact
+  only when the model uses the calculator, which the prompt insists on. The kid-safety rules are
+  instructions to the model, not a filter: test it with your kids' kind of questions, and an
+  adult should be around.
 - The Groq and OpenAI endpoints and model names come from their public APIs as last known, not
   from a live call. All are settable with the variables above.
 - The server tests use a fake Claude; a real conversation needs the keys above.

@@ -3,8 +3,9 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 
 import { DEFAULT_PLOTTER_SETTINGS, penUpLine } from '../lib/plot';
 import { readWav, level } from './audio';
-import { Brain, type TurnResult } from './brain';
+import { Brain, type Thinker, type TurnResult } from './brain';
 import { loadConfig, type ServerConfig } from './config';
+import { ChatError, OpenBrain, openAiChat } from './open-brain';
 import { synthesize, transcribe } from './speech';
 import * as store from './store';
 
@@ -31,7 +32,7 @@ export type TurnResponse = {
   penUp: string;
 };
 
-export function createApp(config: ServerConfig, brain: Brain) {
+export function createApp(config: ServerConfig, brain: Thinker) {
   async function answer(robotId: string, heard: string): Promise<TurnResponse> {
     let result: TurnResult;
     if (!heard) result = { reply: '', actions: [] };
@@ -111,6 +112,8 @@ function describeError(e: unknown) {
   if (e instanceof Anthropic.RateLimitError) return 'The AI is busy, try again in a moment.';
   if (e instanceof Anthropic.APIConnectionError) return 'Could not reach the AI.';
   if (e instanceof Anthropic.APIError) return `AI error ${e.status}.`;
+  if (e instanceof ChatError)
+    return e.status === 429 ? 'The AI is busy, try again in a moment.' : `AI error ${e.status}.`;
   return e instanceof Error ? e.message : String(e);
 }
 
@@ -141,12 +144,17 @@ function readBody(req: IncomingMessage, limit: number): Promise<Uint8Array | nul
 
 if (require.main === module) {
   const config = loadConfig();
-  const brain = new Brain(new Anthropic(), {
-    model: config.claudeModel,
-    effort: config.claudeEffort,
-    settings: DEFAULT_PLOTTER_SETTINGS,
-  });
+  const settings = DEFAULT_PLOTTER_SETTINGS;
+  const brain =
+    config.brain === 'claude'
+      ? new Brain(new Anthropic(), {
+          model: config.claudeModel,
+          effort: config.claudeEffort,
+          settings,
+        })
+      : new OpenBrain(openAiChat(config.llm), { model: config.llm.model, settings });
+  const model = config.brain === 'claude' ? config.claudeModel : config.llm.model;
   createApp(config, brain).listen(config.port, () => {
-    console.log(`RoboSketch voice server on port ${config.port} (${config.claudeModel})`);
+    console.log(`RoboSketch voice server on port ${config.port} (${model})`);
   });
 }

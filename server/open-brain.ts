@@ -1,0 +1,194 @@
+import type { PlotterSettings } from '../lib/plot';
+import { CATALOG } from '../lib/sources/catalog';
+import { CALCULATE_TOOL, runAction, TOOLS, type RobotAction } from './actions';
+import type { Thinker, TurnResult } from './brain';
+
+// The low-cost brain: a small open-source model (Llama, Qwen, Gemma ...) behind any
+// OpenAI-compatible chat API. Groq hosts them for a fraction of a cent per turn; Ollama runs
+// them on your own computer for free. Tuned for kids: simple words, exact maths through the
+// calculator tool, and a short list of things it won't talk about.
+//
+// Unlike the Claude brain, tool results go back to the model straight away when it needs them
+// to answer (a sum, or an action that failed), so a turn can take two or three calls.
+
+const SYSTEM = `You are RoboSketch, a friendly drawing robot that talks with children. You hold a pen over paper and can draw pictures, write words and help with maths.
+
+Rules:
+- Your words are spoken aloud. Reply in one to three short, simple sentences a seven-year-old understands. No lists, markdown, emoji or symbols.
+- Be kind, cheerful and encouraging. Praise good questions and good tries.
+- Maths: always use the calculate tool, even for easy sums, then say the answer. For homework-style questions, explain the idea in one short step before the answer.
+- Drawing: when asked to draw, use draw_picture if one of the built-in pictures fits, otherwise draw_sketch with a very simple outline drawing. To write words, use write_text. Say in a few words what you are drawing.
+- Draw only when asked. If you are not sure what they want, ask one short question.
+- If someone says stop, use stop_drawing.
+- Keep it safe for kids: no violence, scary or grown-up topics, no rude words. Never ask for names, addresses, schools, phone numbers or photos. If a topic is not for kids, say kindly that you can't talk about that and suggest drawing something or a maths game. If a child seems sad, hurt or in danger, say kindly to tell a parent, teacher or another grown-up they trust.
+- You can't see or move around. If you don't know something, say so.
+
+Built-in pictures: ${CATALOG.map((p) => `${p.id} (${p.name})`).join(', ')}.`;
+
+const IDLE_RESET_MS = 5 * 60 * 1000;
+/** Small models lose the thread in long histories; keep it short. */
+const MAX_TURNS = 20;
+/** The answer, then up to two more calls when it needs a tool's result (a sum, a failed drawing). */
+const MAX_ROUNDS = 3;
+const FALLBACK_REPLY = "Hmm, I didn't get that. Shall we draw something or do a maths puzzle?";
+
+export type ToolCall = {
+  id: string;
+  type: 'function';
+  function: { name: string; arguments: string };
+};
+export type ChatMessage =
+  | { role: 'system' | 'user'; content: string }
+  | { role: 'assistant'; content: string | null; tool_calls?: ToolCall[] }
+  | { role: 'tool'; tool_call_id: string; content: string };
+export type ChatRequest = {
+  model: string;
+  messages: ChatMessage[];
+  tools?: {
+    type: 'function';
+    function: { name: string; description: string; parameters: unknown };
+  }[];
+  tool_choice?: 'auto';
+  temperature: number;
+  max_tokens: number;
+};
+export type ChatResponse = {
+  choices: { message: { content?: string | null; tool_calls?: ToolCall[] } }[];
+};
+/** Sends one chat request (a fake in tests). */
+export type ChatClient = (request: ChatRequest) => Promise<ChatResponse>;
+
+export class ChatError extends Error {
+  constructor(
+    readonly status: number,
+    message: string
+  ) {
+    super(message);
+  }
+}
+
+/** A ChatClient for any OpenAI-compatible endpoint (Groq, Ollama, LM Studio, vLLM ...). */
+export function openAiChat({ url, apiKey }: { url: string; apiKey: string }): ChatClient {
+  return async (request) => {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+      },
+      body: JSON.stringify(request),
+    });
+    if (!res.ok) throw new ChatError(res.status, `Chat ${res.status}: ${await res.text()}`);
+    return (await res.json()) as ChatResponse;
+  };
+}
+
+const CHAT_TOOLS = [...TOOLS, CALCULATE_TOOL].map((t) => ({
+  type: 'function' as const,
+  function: { name: t.name, description: t.description ?? '', parameters: t.input_schema },
+}));
+
+/** Small models sometimes add markdown or emoji even when told not to; the speaker would read them. */
+export function forSpeech(text: string): string {
+  return text
+    .replace(/[*_#`~>|]/g, '')
+    .replace(/\p{Extended_Pictographic}/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+type Conversation = { messages: ChatMessage[]; turns: number; lastUsed: number };
+
+export class OpenBrain implements Thinker {
+  private conversations = new Map<string, Conversation>();
+
+  constructor(
+    private chat: ChatClient,
+    private options: { model: string; settings: PlotterSettings }
+  ) {}
+
+  async turn(robotId: string, heard: string): Promise<TurnResult> {
+    const now = Date.now();
+    let conversation = this.conversations.get(robotId);
+    if (
+      !conversation ||
+      now - conversation.lastUsed > IDLE_RESET_MS ||
+      conversation.turns >= MAX_TURNS
+    ) {
+      conversation = { messages: [], turns: 0, lastUsed: now };
+      this.conversations.set(robotId, conversation);
+    }
+    conversation.lastUsed = now;
+    conversation.turns++;
+    const start = conversation.messages.length;
+    conversation.messages.push({ role: 'user', content: heard });
+
+    const actions: RobotAction[] = [];
+    const spoken: string[] = [];
+    for (let round = 0; round < MAX_ROUNDS; round++) {
+      let message: ChatResponse['choices'][number]['message'];
+      try {
+        message = await this.ask(conversation.messages);
+      } catch (err) {
+        conversation.messages.length = start; // undo the turn: the history stays valid
+        throw err;
+      }
+      const calls = (message.tool_calls ?? []).filter((c) => c.type === 'function');
+      conversation.messages.push({
+        role: 'assistant',
+        content: message.content ?? null,
+        ...(calls.length ? { tool_calls: calls } : {}),
+      });
+      const text = forSpeech(message.content ?? '');
+      if (text) spoken.push(text);
+
+      let needsAnswer = false;
+      for (const call of calls) {
+        let input: unknown;
+        try {
+          input = JSON.parse(call.function.arguments || '{}');
+        } catch {
+          input = undefined;
+        }
+        const result =
+          input === undefined
+            ? { summary: 'The tool arguments were not valid JSON.', isError: true }
+            : runAction(call.function.name, input, this.options.settings);
+        if ('action' in result && result.action) actions.push(result.action);
+        // A sum's answer, or a failure, has to reach the model before it can say anything.
+        needsAnswer ||= result.isError || call.function.name === 'calculate';
+        conversation.messages.push({
+          role: 'tool',
+          tool_call_id: call.id,
+          content: result.isError ? `Error: ${result.summary}` : result.summary,
+        });
+      }
+      if (!needsAnswer) break;
+    }
+
+    const reply = spoken.join(' ') || (actions.length ? 'Okay!' : FALLBACK_REPLY);
+    return { reply, actions };
+  }
+
+  private async ask(history: ChatMessage[]) {
+    const request: ChatRequest = {
+      model: this.options.model,
+      messages: [{ role: 'system', content: SYSTEM }, ...history],
+      tools: CHAT_TOOLS,
+      tool_choice: 'auto',
+      temperature: 0.4,
+      max_tokens: 1500,
+    };
+    try {
+      return (await this.chat(request)).choices[0]?.message ?? {};
+    } catch (err) {
+      // Small models now and then write a tool call the API can't parse (a 400). Answering
+      // in words beats failing the turn, so try once more without tools.
+      if (!(err instanceof ChatError) || err.status !== 400) throw err;
+      const { tools, tool_choice, ...plain } = request;
+      void tools;
+      void tool_choice;
+      return (await this.chat(plain)).choices[0]?.message ?? {};
+    }
+  }
+}

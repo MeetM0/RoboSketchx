@@ -7,6 +7,15 @@ import { DEFAULT_PLOTTER_SETTINGS } from '../lib/plot';
 import { runAction } from '../server/actions';
 import { level, readWav, resample, writeWav } from '../server/audio';
 import { Brain, type MessagesClient } from '../server/brain';
+import { calculate, formatNumber } from '../server/calculate';
+import {
+  ChatError,
+  forSpeech,
+  OpenBrain,
+  type ChatClient,
+  type ChatRequest,
+  type ChatResponse,
+} from '../server/open-brain';
 import type { ServerConfig } from '../server/config';
 import { createApp, type TurnResponse } from '../server/index';
 
@@ -145,6 +154,8 @@ test('voice: the server answers typed and spoken turns and serves the files', as
   const config: ServerConfig = {
     port: 0,
     robotToken: 'secret',
+    brain: 'claude',
+    llm: { url: 'https://llm.test/chat', apiKey: '', model: 'small' },
     claudeModel: 'claude-opus-5-5',
     claudeEffort: 'low',
     stt: { url: 'https://stt.test/transcribe', apiKey: 'k', model: 'm' },
@@ -207,4 +218,77 @@ test('voice: the server answers typed and spoken turns and serves the files', as
     globalThis.fetch = realFetch;
     server.close();
   }
+});
+
+test("voice: the calculator does kids' sums exactly and runs nothing else", () => {
+  const say = (e: string) => formatNumber(calculate(e));
+  assert.equal(say('7 × 8'), '56');
+  assert.equal(say('20 ÷ 4'), '5');
+  assert.equal(say('12 * (3 + 4)'), '84');
+  assert.equal(say('0.1 + 0.2'), '0.3');
+  assert.equal(say('2^10'), '1024');
+  assert.equal(say('-3^2'), '-9');
+  assert.equal(say('sqrt(81) + 1,000'), '1009');
+  assert.throws(() => calculate('1 / 0'), /divide by zero/);
+  assert.throws(() => calculate('process.exit()'), /can't read/);
+  assert.throws(() => calculate('2 +'), /can't read/);
+});
+
+test('voice: speech text loses markdown and emoji', () => {
+  assert.equal(forSpeech('**Great job!** 🎉 7 x 8 is 56.'), 'Great job! 7 x 8 is 56.');
+});
+
+/** A fake OpenAI-compatible chat API that replays scripted replies. */
+function fakeChat(replies: (ChatResponse['choices'][number]['message'] | Error)[]) {
+  const requests: ChatRequest[] = [];
+  const chat: ChatClient = async (request) => {
+    requests.push(structuredClone(request));
+    const next = replies.shift();
+    if (!next) throw new Error('No more scripted replies.');
+    if (next instanceof Error) throw next;
+    return { choices: [{ message: next }] };
+  };
+  return { chat, requests };
+}
+const call = (id: string, name: string, args: unknown) => ({
+  id,
+  type: 'function' as const,
+  function: { name, arguments: JSON.stringify(args) },
+});
+
+test('voice: the open model asks the calculator and says the answer in the same turn', async () => {
+  const { chat, requests } = fakeChat([
+    { content: null, tool_calls: [call('c1', 'calculate', { expression: '7 * 8' })] },
+    { content: 'Seven times eight is 56. Great question!' },
+  ]);
+  const brain = new OpenBrain(chat, { model: 'small', settings });
+  const result = await brain.turn('k1', 'what is seven times eight');
+  assert.equal(result.reply, 'Seven times eight is 56. Great question!');
+  assert.equal(requests.length, 2);
+  const toolMessage = requests[1].messages.at(-1)!;
+  assert.deepEqual(toolMessage, { role: 'tool', tool_call_id: 'c1', content: '7 * 8 = 56' });
+  assert.equal(requests[0].messages[0].role, 'system');
+  assert.ok(requests[0].tools?.some((t) => t.function.name === 'calculate'));
+});
+
+test('voice: the open model draws in one call; a bad tool call falls back to words', async () => {
+  const { chat, requests } = fakeChat([
+    { content: 'Here comes a cat!', tool_calls: [call('d1', 'draw_picture', { picture: 'cat' })] },
+    new ChatError(400, 'tool_use_failed'),
+    { content: 'I like rockets too.' },
+  ]);
+  const brain = new OpenBrain(chat, { model: 'small', settings });
+  const drew = await brain.turn('k2', 'draw a cat');
+  assert.equal(drew.reply, 'Here comes a cat!');
+  assert.equal(drew.actions[0]?.type, 'draw');
+  assert.equal(requests.length, 1, 'a drawing needs no second call');
+
+  const words = await brain.turn('k2', 'I like rockets');
+  assert.equal(words.reply, 'I like rockets too.');
+  assert.equal(requests[2].tools, undefined, 'retried without tools');
+  // History: user, assistant (tool call), tool result, user, assistant.
+  assert.deepEqual(
+    requests[2].messages.slice(1).map((m) => m.role),
+    ['user', 'assistant', 'tool', 'user']
+  );
 });

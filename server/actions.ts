@@ -6,6 +6,7 @@ import { rulesFor, sketchToGcode, validateGcode, type PlotterSettings } from '..
 import { CATALOG, pictureToSketch } from '../lib/sources/catalog';
 import { flattenPath } from '../lib/sources/catalog/svg-path';
 import { FONTS, layoutText, type FontId } from '../lib/sources/text/layout';
+import { calculate, formatNumber } from './calculate';
 
 // What the robot can do when asked by voice. Each action becomes G-code the robot fetches and
 // draws; the same code paths as the app's Gallery and Write tabs make it.
@@ -75,6 +76,23 @@ export const TOOLS: Anthropic.Beta.BetaTool[] = [
   },
 ];
 
+/**
+ * Exact arithmetic. Given to the small open models, which often get sums wrong; its answer goes
+ * straight back to the model in the same turn so it can say it.
+ */
+export const CALCULATE_TOOL: Anthropic.Beta.BetaTool = {
+  name: 'calculate',
+  description:
+    'Work out a sum exactly. Use it for every calculation, even easy ones, then say the answer. ' +
+    'Numbers with + - * / ^ (power), brackets, sqrt(), round(), abs() and pi, e.g. "12 * (3 + 4)".',
+  input_schema: {
+    type: 'object',
+    properties: { expression: { type: 'string', description: 'The sum, e.g. "7 * 8".' } },
+    required: ['expression'],
+    additionalProperties: false,
+  },
+};
+
 export type RobotAction =
   | { type: 'draw'; title: string; gcode: string; strokes: number }
   | { type: 'stop' };
@@ -121,6 +139,13 @@ export function runAction(name: string, input: unknown, settings: PlotterSetting
         const result = draw(`"${text}"`, layout.sketch, settings);
         if (layout.overflowLines) result.summary += ` ${layout.overflowLines} line(s) did not fit.`;
         return result;
+      }
+      case 'calculate': {
+        const expression = String(args.expression ?? '');
+        return {
+          summary: `${expression} = ${formatNumber(calculate(expression))}`,
+          isError: false,
+        };
       }
       case 'stop_drawing':
         return {

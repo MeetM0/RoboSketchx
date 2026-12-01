@@ -1,8 +1,8 @@
-/** Server settings, all from environment variables (see server/README.md). */
+/** Server settings, all from environment variables (see docs/VOICE.md). */
 
 function required(name: string): string {
   const value = process.env[name];
-  if (!value) throw new Error(`Set ${name} (see server/README.md).`);
+  if (!value) throw new Error(`Set ${name} (see docs/VOICE.md).`);
   return value;
 }
 
@@ -10,7 +10,14 @@ export type ServerConfig = {
   port: number;
   /** Shared secret the robot sends as `Authorization: Bearer <token>`. */
   robotToken: string;
-  /** Claude model that decides what to say and do. */
+  /**
+   * Which brain decides what to say and do: "open" (a small open-source model through an
+   * OpenAI-compatible chat API: Groq by default, or Ollama on your own computer) or "claude".
+   */
+  brain: 'open' | 'claude';
+  /** The open model's chat endpoint. */
+  llm: { url: string; apiKey: string; model: string };
+  /** Claude model that decides what to say and do (brain "claude"). */
   claudeModel: string;
   /** Thinking depth: low keeps voice replies fast. */
   claudeEffort: 'low' | 'medium' | 'high';
@@ -25,6 +32,12 @@ export function loadConfig(): ServerConfig {
   return {
     port: Number(process.env.PORT ?? 8787),
     robotToken: required('ROBOT_TOKEN'),
+    brain: process.env.BRAIN === 'claude' ? 'claude' : 'open',
+    llm: {
+      url: process.env.LLM_URL ?? 'https://api.groq.com/openai/v1/chat/completions',
+      apiKey: process.env.LLM_API_KEY ?? groqKey,
+      model: process.env.LLM_MODEL ?? 'llama-3.1-8b-instant',
+    },
     claudeModel: process.env.CLAUDE_MODEL ?? 'claude-opus-5-5',
     claudeEffort: (process.env.CLAUDE_EFFORT as ServerConfig['claudeEffort']) ?? 'low',
     stt: {

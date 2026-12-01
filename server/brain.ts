@@ -48,6 +48,9 @@ type Conversation = {
 
 export type TurnResult = { reply: string; actions: RobotAction[] };
 
+/** What the server needs from a brain: Claude (this file) or a small open model (open-brain.ts). */
+export type Thinker = { turn(robotId: string, heard: string): Promise<TurnResult> };
+
 /** The part of the Anthropic client a turn uses (a fake in tests). */
 export type MessagesClient = {
   beta: {
@@ -59,7 +62,7 @@ export type MessagesClient = {
   };
 };
 
-export class Brain {
+export class Brain implements Thinker {
   private conversations = new Map<string, Conversation>();
 
   constructor(
