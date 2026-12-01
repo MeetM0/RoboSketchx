@@ -20,7 +20,7 @@ Reply with JSON only: {"title": "...", "paths": ["...", "..."]}
 - Use 5 to 30 paths in total, each under 400 characters. Close shapes with Z.`;
 
 /** Gallery pictures shown to the model as examples of the style and format. */
-const EXAMPLES = ['owl', 'rocket', 'house'];
+const EXAMPLES = ['owl', 'house'];
 
 export type ArtistResult = { title: string; paths: string[] } | { error: string };
 
@@ -49,7 +49,7 @@ export class Artist {
         model: this.model,
         messages,
         temperature: attempt === 0 ? 0.5 : 0.3,
-        max_tokens: 6000,
+        max_tokens: 2500,
         response_format: { type: 'json_object' },
       };
       let response;

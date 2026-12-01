@@ -1,3 +1,5 @@
+import { DEFAULT_IMAGE_PROMPT } from './image-artist';
+
 /** Server settings, all from environment variables (see docs/VOICE.md). */
 
 function required(name: string): string {
@@ -17,6 +19,8 @@ export type ServerConfig = {
   brain: 'open' | 'claude';
   /** The open model's chat endpoint. */
   llm: { url: string; apiKey: string; model: string };
+  /** Paints new drawings as colouring pages to trace (image-artist.ts); null when not set up. */
+  image: { url: string; apiKey: string; model: string; size: string; prompt: string } | null;
   /** The model that designs new drawings (artist.ts): the chat model unless set; a bigger one draws better. */
   artist: { url: string; apiKey: string; model: string };
   /** Claude model that decides what to say and do (brain "claude"). */
@@ -61,6 +65,15 @@ export function loadConfig(): ServerConfig {
       apiKey: process.env.LLM_API_KEY ?? groqKey,
       model: process.env.LLM_MODEL ?? 'llama-3.1-8b-instant',
     },
+    image: process.env.IMAGE_API_KEY
+      ? {
+          url: process.env.IMAGE_URL ?? 'https://api.openai.com/v1/images/generations',
+          apiKey: process.env.IMAGE_API_KEY,
+          model: process.env.IMAGE_MODEL ?? 'gpt-image-1-mini',
+          size: process.env.IMAGE_SIZE ?? '1024x1024',
+          prompt: process.env.IMAGE_PROMPT ?? DEFAULT_IMAGE_PROMPT,
+        }
+      : null,
     artist: {
       url:
         process.env.ARTIST_URL ??
@@ -79,7 +92,7 @@ export function loadConfig(): ServerConfig {
         process.env.STT_LANGUAGE === 'auto' ? undefined : (process.env.STT_LANGUAGE ?? 'en'),
       prompt:
         process.env.STT_PROMPT ??
-        'RoboSketch, draw a cat. RoboSketch, write my name. What is seven times eight? Stop.',
+        'RoboSketch, draw a cat. RoboSketch, write my name. What is seven times eight?',
     },
     tts: {
       engine: ttsEngine,

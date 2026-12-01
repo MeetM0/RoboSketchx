@@ -10,6 +10,9 @@ import { Brain, type MessagesClient } from '../server/brain';
 import { calculate, formatNumber } from '../server/calculate';
 import { afterWakeWord } from '../server/wake';
 import { Artist, checkDrawing, parseDrawing } from '../server/artist';
+import { decodeImage, ImageArtist } from '../server/image-artist';
+import { heardText } from '../server/speech';
+import { PNG } from 'pngjs';
 import {
   ChatError,
   forSpeech,
@@ -161,6 +164,7 @@ test('voice: the server answers typed and spoken turns and serves the files', as
     brain: 'claude',
     llm: { url: 'https://llm.test/chat', apiKey: '', model: 'small' },
     artist: { url: 'https://llm.test/chat', apiKey: '', model: 'small' },
+    image: null,
     claudeModel: 'claude-opus-5-5',
     claudeEffort: 'low',
     stt: { url: 'https://stt.test/transcribe', apiKey: 'k', model: 'm' },
@@ -380,4 +384,63 @@ test('voice: the kids brain sends new drawings to the artist', async () => {
   assert.equal(result.actions[0]?.type, 'draw');
   assert.ok(brainChat.requests[0].tools?.some((t) => t.function.name === 'draw_new'));
   assert.ok(!brainChat.requests[0].tools?.some((t) => t.function.name === 'draw_sketch'));
+});
+
+test('voice: invented words from noise are dropped', () => {
+  assert.equal(heardText({ text: 'Stop. Stop. Stop. Stop.' }), '');
+  assert.equal(heardText({ text: 'Sop. Sop. Sop. Sop. Sop.' }), '');
+  assert.equal(heardText({ text: 'RoboSketch, draw a cat.' }), 'RoboSketch, draw a cat.');
+  assert.equal(
+    heardText({
+      text: 'x',
+      segments: [
+        { text: ' RoboSketch, draw a dog.', no_speech_prob: 0.05, avg_logprob: -0.2 },
+        { text: ' Thank you.', no_speech_prob: 0.9, avg_logprob: -0.3 },
+      ],
+    }),
+    'RoboSketch, draw a dog.'
+  );
+});
+
+/** A colouring page as an image model would paint it: black outlines on white. */
+function colouringPage(): Uint8Array {
+  const size = 400;
+  const data = Buffer.alloc(size * size * 4, 255);
+  const ink = (x: number, y: number) => data.fill(0, (y * size + x) * 4, (y * size + x) * 4 + 3);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const d = Math.hypot(x - 200, y - 200);
+      const eye = Math.min(Math.hypot(x - 160, y - 170), Math.hypot(x - 240, y - 170));
+      if (Math.abs(d - 150) < 4 || Math.abs(eye - 18) < 3) ink(x, y);
+      if (Math.abs(y - 260) < 3 && x > 150 && x < 250) ink(x, y);
+      if ((Math.abs(x - 40) < 3 || Math.abs(x - 360) < 3) && y > 330 && y < 390) ink(x, y);
+    }
+  }
+  return Uint8Array.from(PNG.sync.write({ width: size, height: size, data }));
+}
+
+test('voice: the image artist traces a painted colouring page into pen strokes', async () => {
+  const png = colouringPage();
+  assert.equal(decodeImage(png).width, 400);
+  const realFetch = globalThis.fetch;
+  let asked = '';
+  globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+    asked = JSON.parse(String(init?.body)).prompt;
+    return Response.json({ data: [{ b64_json: Buffer.from(png).toString('base64') }] });
+  }) as typeof fetch;
+  try {
+    const artist = new ImageArtist({
+      url: 'https://images.test/generate',
+      apiKey: 'k',
+      model: 'm',
+      size: '1024x1024',
+      prompt: 'colouring page of {subject}',
+    });
+    const result = await artist.draw('a happy face', settings);
+    assert.equal(asked, 'colouring page of a happy face');
+    assert.ok('sketch' in result, 'error' in result ? result.error : '');
+    assert.ok(result.sketch.strokes.length >= 4);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

@@ -12,7 +12,7 @@ export async function transcribe(wav: Uint8Array, config: ServerConfig['stt']): 
   const form = new FormData();
   form.append('file', new Blob([Uint8Array.from(wav)], { type: 'audio/wav' }), 'speech.wav');
   form.append('model', config.model);
-  form.append('response_format', 'json');
+  form.append('response_format', 'verbose_json');
   if (config.language) form.append('language', config.language);
   // A few example sentences teach Whisper the robot's name and the kind of thing kids say.
   if (config.prompt) form.append('prompt', config.prompt);
@@ -25,8 +25,31 @@ export async function transcribe(wav: Uint8Array, config: ServerConfig['stt']): 
   if (!response.ok) {
     throw new Error(`Speech to text failed: ${response.status} ${await response.text()}`);
   }
-  const { text } = (await response.json()) as { text?: string };
-  return (text ?? '').trim();
+  return heardText((await response.json()) as Transcript);
+}
+
+type Transcript = {
+  text?: string;
+  segments?: { text: string; no_speech_prob?: number; avg_logprob?: number }[];
+};
+
+/**
+ * What was really said. Whisper invents words from noise or the robot's own echo ("Stop. Stop.
+ * Stop.", "Thank you."): drop segments it thinks are not speech or is very unsure of, and
+ * transcripts that are one or two words repeated.
+ */
+export function heardText(transcript: Transcript): string {
+  const segments = transcript.segments;
+  let text = segments
+    ? segments
+        .filter((s) => (s.no_speech_prob ?? 0) < 0.6 && (s.avg_logprob ?? 0) > -1)
+        .map((s) => s.text)
+        .join(' ')
+    : (transcript.text ?? '');
+  text = text.replace(/\s+/g, ' ').trim();
+  const words = text.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [];
+  if (words.length >= 3 && new Set(words).size <= 2) return '';
+  return text;
 }
 
 /** Text to speech, as a 16 kHz mono WAV. */

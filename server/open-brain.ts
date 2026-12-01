@@ -1,7 +1,15 @@
 import type { PlotterSettings } from '../lib/plot';
 import { CATALOG } from '../lib/sources/catalog';
-import { CALCULATE_TOOL, runAction, TOOLS, type ActionResult, type RobotAction } from './actions';
+import {
+  CALCULATE_TOOL,
+  draw,
+  runAction,
+  TOOLS,
+  type ActionResult,
+  type RobotAction,
+} from './actions';
 import { Artist } from './artist';
+import type { ImageArtist } from './image-artist';
 import type { Thinker, TurnResult } from './brain';
 
 // The low-cost brain: a small open-source model (Llama, Qwen, Gemma ...) behind any
@@ -74,14 +82,22 @@ export class ChatError extends Error {
 /** A ChatClient for any OpenAI-compatible endpoint (Groq, Ollama, LM Studio, vLLM ...). */
 export function openAiChat({ url, apiKey }: { url: string; apiKey: string }): ChatClient {
   return async (request) => {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-      },
-      body: JSON.stringify(request),
-    });
+    const send = () =>
+      fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+        },
+        body: JSON.stringify(request),
+      });
+    let res = await send();
+    // Rate limited (free tiers allow only so many tokens a minute): wait as asked, once.
+    if (res.status === 429) {
+      const wait = Math.min(8, Number(res.headers.get('retry-after')) || 2);
+      await new Promise((r) => setTimeout(r, wait * 1000));
+      res = await send();
+    }
     if (!res.ok) {
       const body = await res.text();
       let detail = body.slice(0, 300);
@@ -144,7 +160,13 @@ export class OpenBrain implements Thinker {
 
   constructor(
     private chat: ChatClient,
-    private options: { model: string; settings: PlotterSettings; artist?: Artist }
+    private options: {
+      model: string;
+      settings: PlotterSettings;
+      artist?: Artist;
+      /** Paints and traces new drawings (best quality); the SVG artist is the fallback. */
+      imageArtist?: ImageArtist;
+    }
   ) {
     this.artist = options.artist ?? new Artist(chat, options.model);
   }
@@ -156,6 +178,11 @@ export class OpenBrain implements Thinker {
     if (name !== 'draw_new') return runAction(name, input, this.options.settings);
     const subject = String((input as { subject?: unknown })?.subject ?? '').trim();
     if (!subject) return { summary: 'Say what to draw.', isError: true };
+    if (this.options.imageArtist) {
+      const painted = await this.options.imageArtist.draw(subject, this.options.settings);
+      if ('sketch' in painted) return draw(subject, painted.sketch, this.options.settings);
+      console.warn(`Image artist: ${painted.error} Using the line artist instead.`);
+    }
     let drawing;
     try {
       drawing = await this.artist.draw(subject);
@@ -228,7 +255,7 @@ export class OpenBrain implements Thinker {
       if (!needsAnswer) break;
     }
 
-    const reply = spoken.join(' ') || (actions.length ? 'Okay!' : FALLBACK_REPLY);
+    const reply = spoken.join(' ') || (actions.length ? describe(actions) : FALLBACK_REPLY);
     return { reply, actions };
   }
 
@@ -239,7 +266,7 @@ export class OpenBrain implements Thinker {
       tools: CHAT_TOOLS,
       tool_choice: 'auto',
       temperature: 0.4,
-      max_tokens: 1500,
+      max_tokens: 800,
     };
     try {
       return (await this.chat(request)).choices[0]?.message ?? {};
@@ -288,4 +315,12 @@ export async function checkModel({
   } catch {
     return null;
   }
+}
+
+/** Something to say when the model acted without words. */
+function describe(actions: RobotAction[]): string {
+  const action = actions[actions.length - 1];
+  if (action.type === 'stop') return 'Okay, stopping.';
+  if (action.title.startsWith('"')) return `Writing ${action.title} now!`;
+  return `Here comes your ${action.title.replace(/^(a|an|the) /i, '').toLowerCase()}!`;
 }

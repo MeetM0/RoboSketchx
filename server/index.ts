@@ -8,6 +8,7 @@ import { readWav, level } from './audio';
 import { Brain, type Thinker, type TurnResult } from './brain';
 import { loadConfig, type ServerConfig } from './config';
 import { Artist } from './artist';
+import { ImageArtist } from './image-artist';
 import { ChatError, checkModel, OpenBrain, openAiChat } from './open-brain';
 import { synthesize, transcribe } from './speech';
 import * as store from './store';
@@ -205,6 +206,7 @@ if (require.main === module) {
           model: config.llm.model,
           settings,
           artist: new Artist(openAiChat(config.artist), config.artist.model),
+          imageArtist: config.image ? new ImageArtist(config.image) : undefined,
         });
   const model =
     config.brain === 'claude'
@@ -215,6 +217,11 @@ if (require.main === module) {
   createApp(config, brain).listen(config.port, () => {
     const voice = config.tts.engine === 'say' ? `Mac voice ${config.tts.voice}` : config.tts.model;
     console.log(`RoboSketch voice server on port ${config.port} (${model}, ${voice})`);
+    console.log(
+      config.image
+        ? `New drawings: painted by ${config.image.model}, then traced`
+        : 'New drawings: designed by the line artist (set IMAGE_API_KEY for better ones)'
+    );
     console.log(`Virtual robot: http://localhost:${config.port}/robot`);
     if (config.brain === 'open')
       for (const [what, llm] of [

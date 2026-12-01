@@ -165,7 +165,8 @@ function error(summary: string): ActionResult {
   return { summary, isError: true };
 }
 
-function draw(title: string, sketch: Sketch, settings: PlotterSettings): ActionResult {
+/** A finished sketch → checked G-code for the robot (also used for traced images). */
+export function draw(title: string, sketch: Sketch, settings: PlotterSettings): ActionResult {
   const gcode = sketchToGcode(sketch, settings);
   // Only what keeps the machine safe blocks a drawing: feeds, no rapid moves with the pen down,
   // the header, the footer, staying on the paper, and finite numbers. Sampling and duplicate
