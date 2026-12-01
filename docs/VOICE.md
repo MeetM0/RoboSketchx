@@ -66,6 +66,19 @@ server on your network (or in the cloud) does the thinking.
 
 ## Running the server
 
+### The easy way: a settings file
+
+Copy `.env.example` to `.env` (git-ignored, so keys stay out of the repository), fill it in,
+and start the server. It reads `.env` every time, so there's nothing to re-type:
+
+```sh
+cp .env.example .env
+npm run voice-server
+```
+
+Anything already set with `export` in the terminal wins over `.env`. The sections below show
+the same settings as `export` lines.
+
 ### Cheapest: one Groq key does everything but the voice
 
 Groq runs Whisper (speech to text) and the open model, both with `GROQ_API_KEY`. The spoken
@@ -146,6 +159,17 @@ curl -s http://localhost:8787/v1/turn -H "Authorization: Bearer $ROBOT_TOKEN" -H
 | `TTS_MODEL` | `gpt-4o-mini-tts` | |
 | `TTS_VOICE` | `Samantha` (`say`), `alloy` (`api`) | On a Mac, `say -v '?'` lists the voices |
 
+### The wake word
+
+Spoken turns must start with **"RoboSketch"** ("RoboSketch, draw a cat", "Hey RoboSketch, what
+is 7 times 8?"). Speech-to-text spells it many ways ("Robo sketch", "robot sketch"), so the
+server compares loosely. Anything else is answered with `"ignored": true` and the robot keeps
+listening. After the robot answers, the next 20 seconds need no wake word, so a conversation
+flows. "Stop" always works, with or without it. Typed turns (`/v1/text`) skip the check.
+
+For now the robot sends everything it hears to the server, which decides; recognising the
+name on the robot itself (so nothing leaves it until it's called) is the next step.
+
 ### Softer voices for kids
 
 - **Mac Premium voices** (free): System Settings → Accessibility → Spoken Content → System Voice
@@ -166,14 +190,30 @@ If text-to-speech fails, the turn still works: the robot gets the reply text wit
 ## Setting up the robot
 
 1. Wire an I2S microphone (INMP441, or a PDM mic), an I2S amplifier (MAX98357A) with a speaker,
-   and the plotter's GRBL controller (its RX/TX to two free GPIOs, common ground).
+   and the plotter's GRBL controller (its RX/TX to two free GPIOs, common ground; a 5 V
+   controller's TX needs a level shifter or divider to the ESP32's 3.3 V RX).
 2. In the Arduino IDE: install the **esp32** boards package (version 3.x) and the
    **ArduinoJson** library (version 7).
-3. Copy `firmware/robosketch-voice/config.example.h` to `config.h` (git-ignored) and fill in
-   Wi-Fi, the server address, `ROBOT_TOKEN` and your pins. The example pins are a guess: check
-   your board's pinout, especially on camera boards.
+3. Copy `firmware/robosketch-voice/config.example.h` to `config.h` (git-ignored). Set
+   `ROBOT_TOKEN` (the same as the server's), `SERVER_URL` and your pins. For a Mac server, use
+   its local name, shown at the bottom of System Settings → General → Sharing (e.g.
+   `http://My-MacBook.local:8787`): it keeps working when the Mac's IP address changes. The
+   example pins are a guess: check your board's pinout, especially on camera boards.
 4. Board: **ESP32S3 Dev Module**, PSRAM **OPI PSRAM**, Flash Size **16MB**. Upload, then open
    the Serial Monitor at 115200 to watch what it hears and says.
+
+### Connecting it to Wi-Fi (from a phone)
+
+1. On first start the robot opens its own Wi-Fi network, **RoboSketch-Setup** (password
+   `robosketch`, set by `SETUP_AP_PASSWORD`).
+2. Join it from a phone. A setup page opens by itself; if it doesn't, browse to
+   `http://192.168.4.1`.
+3. Pick your home Wi-Fi (2.4 GHz), type its password, tap **Save and connect**. The robot
+   remembers it and restarts.
+
+It opens the setup network again whenever the saved Wi-Fi can't be reached (and gives up after
+5 minutes with nobody joining, to retry the saved one). Hold **BOOT** for 3 seconds to set up a
+new Wi-Fi.
 
 The robot sends the server's token over the network. On your own Wi-Fi plain `http` is fine;
 for a server on the internet, put it behind `https` and set `SERVER_CA` in `config.h`.

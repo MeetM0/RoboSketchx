@@ -21,6 +21,10 @@ export type ServerConfig = {
   claudeModel: string;
   /** Thinking depth: low keeps voice replies fast. */
   claudeEffort: 'low' | 'medium' | 'high';
+  /** Spoken turns must start with this ("" turns the check off). */
+  wakeWord: string;
+  /** After the robot answers, the next turn needs no wake word for this long. */
+  followUpMs: number;
   /** Speech to text: an OpenAI-compatible transcription endpoint (Groq by default). */
   stt: { url: string; apiKey: string; model: string; language?: string };
   /**
@@ -43,6 +47,8 @@ export function loadConfig(): ServerConfig {
   return {
     port: Number(process.env.PORT ?? 8787),
     robotToken: required('ROBOT_TOKEN'),
+    wakeWord: process.env.WAKE_WORD === 'off' ? '' : (process.env.WAKE_WORD ?? 'RoboSketch'),
+    followUpMs: Number(process.env.FOLLOW_UP_SECONDS ?? 20) * 1000,
     brain: process.env.BRAIN === 'claude' ? 'claude' : 'open',
     llm: {
       url: process.env.LLM_URL ?? 'https://api.groq.com/openai/v1/chat/completions',

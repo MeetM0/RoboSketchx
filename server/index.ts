@@ -8,6 +8,7 @@ import { loadConfig, type ServerConfig } from './config';
 import { ChatError, checkModel, OpenBrain, openAiChat } from './open-brain';
 import { synthesize, transcribe } from './speech';
 import * as store from './store';
+import { afterWakeWord } from './wake';
 
 // RoboSketch voice server. The robot records what it hears, POSTs it here, and gets back what
 // to say (a WAV to play) and what to draw (G-code to stream). See server/README.md.
@@ -30,15 +31,40 @@ export type TurnResponse = {
   stop: boolean;
   /** The G-code line that lifts the pen, for stopping (the plotter settings decide it). */
   penUp: string;
+  /** Not addressed to the robot (no wake word): nothing to do, keep listening. */
+  ignored: boolean;
 };
 
+/** Said alone after the wake word ("RoboSketch?"): the robot answers and listens. */
+const WAKE_REPLY = 'Yes?';
+
 export function createApp(config: ServerConfig, brain: Thinker) {
-  async function answer(robotId: string, heard: string): Promise<TurnResponse> {
-    let result: TurnResult;
-    if (!heard) result = { reply: '', actions: [] };
-    else if (STOP_WORDS.test(heard.trim()))
-      result = { reply: 'Stopping.', actions: [{ type: 'stop' }] };
-    else result = await brain.turn(robotId, heard);
+  /** Until when each robot is in a conversation and needs no wake word (follow-up mode). */
+  const awakeUntil = new Map<string, number>();
+
+  /** `needsWakeWord`: spoken turns do; typed test turns don't. */
+  async function answer(
+    robotId: string,
+    heard: string,
+    needsWakeWord: boolean
+  ): Promise<TurnResponse> {
+    let result: TurnResult | undefined;
+    let request = heard.trim();
+    // "Stop" always works, with or without the wake word: stopping is never the wrong thing.
+    const awake = (awakeUntil.get(robotId) ?? 0) > Date.now();
+    if (request && needsWakeWord && config.wakeWord && !awake && !STOP_WORDS.test(request)) {
+      const rest = afterWakeWord(request, config.wakeWord);
+      if (rest === null) return ignored(heard);
+      request = rest;
+      if (!request) result = { reply: WAKE_REPLY, actions: [] };
+    }
+    if (!result) {
+      if (!request) result = { reply: '', actions: [] };
+      else if (STOP_WORDS.test(request))
+        result = { reply: 'Stopping.', actions: [{ type: 'stop' }] };
+      else result = await brain.turn(robotId, request);
+    }
+    if (result.reply) awakeUntil.set(robotId, Date.now() + config.followUpMs);
 
     const draw = [...result.actions].reverse().find((a) => a.type === 'draw');
     let speech: string | null = null;
@@ -63,6 +89,19 @@ export function createApp(config: ServerConfig, brain: Thinker) {
           : null,
       stop: result.actions.some((a) => a.type === 'stop'),
       penUp: penUpLine(DEFAULT_PLOTTER_SETTINGS),
+      ignored: false,
+    };
+  }
+
+  function ignored(heard: string): TurnResponse {
+    return {
+      heard,
+      reply: '',
+      speech: null,
+      draw: null,
+      stop: false,
+      penUp: penUpLine(DEFAULT_PLOTTER_SETTINGS),
+      ignored: true,
     };
   }
 
@@ -89,13 +128,13 @@ export function createApp(config: ServerConfig, brain: Thinker) {
       } catch (e) {
         return send(res, 400, { error: e instanceof Error ? e.message : String(e) });
       }
-      return send(res, 200, await answer(robotId, heard));
+      return send(res, 200, await answer(robotId, heard, true));
     }
     if (req.method === 'POST' && url.pathname === '/v1/text') {
       // The same as a spoken turn, typed: for testing without a microphone.
       const body = await readBody(req, 64 * 1024);
       const text = body ? String(JSON.parse(new TextDecoder().decode(body)).text ?? '') : '';
-      return send(res, 200, await answer(robotId, text.trim()));
+      return send(res, 200, await answer(robotId, text.trim(), false));
     }
     send(res, 404, { error: 'Not found.' });
   }

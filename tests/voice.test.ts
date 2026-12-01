@@ -8,6 +8,7 @@ import { runAction } from '../server/actions';
 import { level, readWav, resample, writeWav } from '../server/audio';
 import { Brain, type MessagesClient } from '../server/brain';
 import { calculate, formatNumber } from '../server/calculate';
+import { afterWakeWord } from '../server/wake';
 import {
   ChatError,
   forSpeech,
@@ -154,6 +155,8 @@ test('voice: the server answers typed and spoken turns and serves the files', as
   const config: ServerConfig = {
     port: 0,
     robotToken: 'secret',
+    wakeWord: 'RoboSketch',
+    followUpMs: 20000,
     brain: 'claude',
     llm: { url: 'https://llm.test/chat', apiKey: '', model: 'small' },
     claudeModel: 'claude-opus-5-5',
@@ -161,10 +164,11 @@ test('voice: the server answers typed and spoken turns and serves the files', as
     stt: { url: 'https://stt.test/transcribe', apiKey: 'k', model: 'm' },
     tts: { engine: 'api', url: 'https://tts.test/speech', apiKey: 'k', model: 'm', voice: 'v' },
   };
+  let heardNext = 'stop';
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    if (url.startsWith('https://stt.test')) return Response.json({ text: 'stop' });
+    if (url.startsWith('https://stt.test')) return Response.json({ text: heardNext });
     if (url.startsWith('https://tts.test'))
       return new Response(Uint8Array.from(writeWav(tone(24000, 0.2))));
     return realFetch(input, init);
@@ -205,6 +209,22 @@ test('voice: the server answers typed and spoken turns and serves the files', as
     assert.equal(spoken.heard, 'stop');
     assert.equal(spoken.stop, true, '"stop" stops without asking the model');
 
+    const say = async (words: string) => {
+      heardNext = words;
+      const res = await realFetch(`${base}/v1/turn`, {
+        method: 'POST',
+        headers: { ...auth, 'X-Robot-Id': 'r4' },
+        body: Uint8Array.from(writeWav(tone(16000, 0.5))),
+      });
+      return (await res.json()) as TurnResponse;
+    };
+    assert.equal((await say('what a nice day')).ignored, true, 'not addressed to the robot');
+    const woken = await say('Hey Robo Sketch!');
+    assert.equal(woken.reply, 'Yes?');
+    assert.equal(woken.ignored, false);
+    const followUp = await say('stop it');
+    assert.equal(followUp.stop, true);
+
     const silent = (await (
       await realFetch(`${base}/v1/turn`, {
         method: 'POST',
@@ -218,6 +238,17 @@ test('voice: the server answers typed and spoken turns and serves the files', as
     globalThis.fetch = realFetch;
     server.close();
   }
+});
+
+test('voice: the wake word is found however speech-to-text spells it', () => {
+  assert.equal(afterWakeWord('RoboSketch, draw a cat', 'RoboSketch'), 'draw a cat');
+  assert.equal(
+    afterWakeWord('Hey robot sketch what is 7 times 8?', 'RoboSketch'),
+    'what is 7 times 8?'
+  );
+  assert.equal(afterWakeWord('Roboscetch!', 'RoboSketch'), '');
+  assert.equal(afterWakeWord('what is 7 times 8', 'RoboSketch'), null);
+  assert.equal(afterWakeWord('the robot is sketching', 'RoboSketch'), null);
 });
 
 test("voice: the calculator does kids' sums exactly and runs nothing else", () => {

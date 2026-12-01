@@ -1,10 +1,12 @@
 // RoboSketch voice firmware for an ESP32-S3 (Arduino core 3.x, PSRAM enabled).
 //
 // Listens all the time. When someone speaks, it records until they pause, posts the
-// recording to the voice server (which turns it into text, asks Claude what to do and answers
-// in speech), plays the spoken answer, and draws: it downloads the G-code and streams it to
-// the GRBL plotter controller on a UART, one line per "ok". It keeps listening while it draws,
-// so "stop" works mid-drawing.
+// recording to the voice server (which turns it into text, checks it starts with the wake word
+// "RoboSketch", asks the AI what to do and answers in speech), plays the spoken answer, and
+// draws: it downloads the G-code and streams it to the GRBL plotter controller on a UART, one
+// line per "ok". It keeps listening while it draws, so "stop" works mid-drawing.
+//
+// Wi-Fi is set up from a phone (see wifi_setup.h): no passwords in the code.
 //
 // Libraries: ArduinoJson 7 (Library Manager). Board settings: ESP32S3 Dev Module,
 // PSRAM "OPI PSRAM" (8 MB boards), Flash Size 16MB.
@@ -17,6 +19,7 @@
 #include <WiFiClientSecure.h>
 
 #include "config.h"
+#include "wifi_setup.h"
 
 // ---- Audio ------------------------------------------------------------------------------
 
@@ -51,29 +54,16 @@ static String robotId;
 
 // ---- Helpers ----------------------------------------------------------------------------
 
-static void connectWifi() {
-  if (WiFi.status() == WL_CONNECTED) return;
-  WiFi.mode(WIFI_STA);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  Serial.print("Wi-Fi");
-  for (int i = 0; i < 60 && WiFi.status() != WL_CONNECTED; i++) {
-    delay(500);
-    Serial.print('.');
-  }
-  Serial.println(WiFi.status() == WL_CONNECTED ? " connected " + WiFi.localIP().toString()
-                                               : " not connected");
-}
-
 static bool beginRequest(HTTPClient &http, const String &path) {
   static WiFiClient plain;
 #ifdef SERVER_CA
   static WiFiClientSecure secure;
   secure.setCACert(SERVER_CA);
-  WiFiClient &client = String(SERVER_URL).startsWith("https") ? secure : plain;
+  WiFiClient &client = settings.server.startsWith("https") ? secure : plain;
 #else
   WiFiClient &client = plain;
 #endif
-  if (!http.begin(client, String(SERVER_URL) + path)) return false;
+  if (!http.begin(client, serverBase() + path)) return false;
   http.setConnectTimeout(5000);
   http.setTimeout(30000);
   http.addHeader("Authorization", "Bearer " ROBOT_TOKEN);
@@ -285,7 +275,7 @@ static void startDrawing(char *gcode) {
 // ---- A conversation turn -------------------------------------------------------------------
 
 static void sendTurn(size_t samples) {
-  connectWifi();
+  ensureWifi();
   writeWavHeader((uint8_t *)recording, samples);
   HTTPClient http;
   if (!beginRequest(http, "/v1/turn")) return;
@@ -296,10 +286,15 @@ static void sendTurn(size_t samples) {
   http.end();
   if (code != HTTP_CODE_OK) {
     Serial.printf("Server: %d %s\n", code, body.c_str());
+    if (code < 0) forgetServerAddress();  // couldn't connect: maybe the computer's IP changed
     return;
   }
   JsonDocument doc;
   if (deserializeJson(doc, body)) return;
+  if (doc["ignored"] | false) {
+    Serial.printf("Heard \"%s\" (not for me: no wake word)\n", doc["heard"] | "");
+    return;
+  }
   Serial.printf("Heard \"%s\", replied \"%s\" (%lu ms)\n", doc["heard"] | "", doc["reply"] | "",
                 millis() - t0);
   if (doc["penUp"].is<const char *>()) penUpLine = doc["penUp"].as<const char *>();
@@ -343,13 +338,22 @@ void setup() {
   bool speakerOk = speaker.begin(I2S_MODE_STD, RATE, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO);
   Serial.printf("Microphone %s, speaker %s\n", micOk ? "ok" : "FAILED", speakerOk ? "ok" : "FAILED");
 
-  connectWifi();
+  pinMode(SETUP_BUTTON_PIN, INPUT_PULLUP);
+  loadSettings();
+  ensureWifi();
   robotId = WiFi.macAddress();  // one conversation per robot
   xTaskCreatePinnedToCore(plotterTask, "plotter", 8192, nullptr, 2, nullptr, 0);
   Serial.println("Listening.");
 }
 
 void loop() {
+  // Hold BOOT for 3 s to set up Wi-Fi again (a new home, a new router).
+  if (setupButtonHeld()) {
+    forgetWifi();
+    loadSettings();
+    runSetupPortal(5 * 60 * 1000);
+    ensureWifi();
+  }
   static int16_t frame[FRAME];
   static size_t preRollAt = 0;
   static int loud = 0;

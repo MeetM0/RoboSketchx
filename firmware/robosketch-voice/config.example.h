@@ -3,11 +3,18 @@
 #pragma once
 
 // ---- Network ----------------------------------------------------------------------------
-#define WIFI_SSID "your-wifi"
-#define WIFI_PASSWORD "your-password"
-// The voice server (npm run voice-server) on your network. Plain http on a LAN you trust; for
-// a server on the internet put it behind https and set SERVER_CA below.
-#define SERVER_URL "http://192.168.1.20:8787"
+// Wi-Fi is set up from a phone: on first start the robot opens the Wi-Fi network
+// "RoboSketch-Setup" (password below). Join it and pick your home Wi-Fi. Hold BOOT for 3 s
+// to do it again. Uncomment these only to skip that while developing.
+// #define WIFI_SSID "your-wifi"
+// #define WIFI_PASSWORD "your-password"
+#define SETUP_AP_PASSWORD "robosketch"
+
+// The voice server. A Mac on the same Wi-Fi can be reached by its name: on the Mac, System
+// Settings > General > Sharing shows it at the bottom (e.g. "My-MacBook.local"). The
+// phone setup page can change this later. For a server on the internet, use https and set
+// SERVER_CA below.
+#define SERVER_URL "http://My-MacBook.local:8787"
 // The same value as ROBOT_TOKEN on the server.
 #define ROBOT_TOKEN "change-me"
 // For an https SERVER_URL: the PEM certificate of the CA that signed the server's certificate.
