@@ -17,6 +17,8 @@ export type ServerConfig = {
   brain: 'open' | 'claude';
   /** The open model's chat endpoint. */
   llm: { url: string; apiKey: string; model: string };
+  /** The model that designs new drawings (artist.ts): the chat model unless set; a bigger one draws better. */
+  artist: { url: string; apiKey: string; model: string };
   /** Claude model that decides what to say and do (brain "claude"). */
   claudeModel: string;
   /** Thinking depth: low keeps voice replies fast. */
@@ -58,6 +60,14 @@ export function loadConfig(): ServerConfig {
       url: process.env.LLM_URL ?? 'https://api.groq.com/openai/v1/chat/completions',
       apiKey: process.env.LLM_API_KEY ?? groqKey,
       model: process.env.LLM_MODEL ?? 'llama-3.1-8b-instant',
+    },
+    artist: {
+      url:
+        process.env.ARTIST_URL ??
+        process.env.LLM_URL ??
+        'https://api.groq.com/openai/v1/chat/completions',
+      apiKey: process.env.ARTIST_API_KEY ?? process.env.LLM_API_KEY ?? groqKey,
+      model: process.env.ARTIST_MODEL ?? process.env.LLM_MODEL ?? 'llama-3.1-8b-instant',
     },
     claudeModel: process.env.CLAUDE_MODEL ?? 'claude-opus-5-5',
     claudeEffort: (process.env.CLAUDE_EFFORT as ServerConfig['claudeEffort']) ?? 'low',

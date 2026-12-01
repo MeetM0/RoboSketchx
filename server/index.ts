@@ -7,6 +7,7 @@ import { DEFAULT_PLOTTER_SETTINGS, penUpLine } from '../lib/plot';
 import { readWav, level } from './audio';
 import { Brain, type Thinker, type TurnResult } from './brain';
 import { loadConfig, type ServerConfig } from './config';
+import { Artist } from './artist';
 import { ChatError, checkModel, OpenBrain, openAiChat } from './open-brain';
 import { synthesize, transcribe } from './speech';
 import * as store from './store';
@@ -200,13 +201,28 @@ if (require.main === module) {
           effort: config.claudeEffort,
           settings,
         })
-      : new OpenBrain(openAiChat(config.llm), { model: config.llm.model, settings });
-  const model = config.brain === 'claude' ? config.claudeModel : config.llm.model;
+      : new OpenBrain(openAiChat(config.llm), {
+          model: config.llm.model,
+          settings,
+          artist: new Artist(openAiChat(config.artist), config.artist.model),
+        });
+  const model =
+    config.brain === 'claude'
+      ? config.claudeModel
+      : config.artist.model === config.llm.model
+        ? config.llm.model
+        : `${config.llm.model}, artist ${config.artist.model}`;
   createApp(config, brain).listen(config.port, () => {
     const voice = config.tts.engine === 'say' ? `Mac voice ${config.tts.voice}` : config.tts.model;
     console.log(`RoboSketch voice server on port ${config.port} (${model}, ${voice})`);
     console.log(`Virtual robot: http://localhost:${config.port}/robot`);
     if (config.brain === 'open')
-      void checkModel(config.llm).then((warning) => warning && console.warn(`\n${warning}\n`));
+      for (const [what, llm] of [
+        ['LLM_MODEL', config.llm],
+        ['ARTIST_MODEL', config.artist],
+      ] as const) {
+        if (what === 'ARTIST_MODEL' && llm.model === config.llm.model) continue;
+        void checkModel(llm).then((warning) => warning && console.warn(`\n${what}: ${warning}\n`));
+      }
   });
 }

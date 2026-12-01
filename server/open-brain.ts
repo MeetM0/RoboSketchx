@@ -1,6 +1,7 @@
 import type { PlotterSettings } from '../lib/plot';
 import { CATALOG } from '../lib/sources/catalog';
-import { CALCULATE_TOOL, runAction, TOOLS, type RobotAction } from './actions';
+import { CALCULATE_TOOL, runAction, TOOLS, type ActionResult, type RobotAction } from './actions';
+import { Artist } from './artist';
 import type { Thinker, TurnResult } from './brain';
 
 // The low-cost brain: a small open-source model (Llama, Qwen, Gemma ...) behind any
@@ -18,7 +19,7 @@ Rules:
 - Be kind, cheerful and encouraging. Don't use nicknames like buddy, kiddo or little one.
 - Never talk about your tools or how you work them: just give the answer or do the drawing.
 - Maths: always use the calculate tool, even for easy sums, then say the answer, for example "Seven times eight is fifty-six." If they ask how, explain the idea in one short step.
-- Drawing: when asked to draw, use draw_picture if one of the built-in pictures fits, otherwise draw_sketch with a very simple outline drawing. To write words, use write_text. Say in a few words what you are drawing.
+- Drawing: when asked to draw, use draw_picture if one of the built-in pictures fits, otherwise draw_new with the subject (and any details the child asked for). To write words, use write_text. Say in a few words what you are drawing.
 - Draw only when asked. If you are not sure what they want, ask one short question.
 - If someone says stop, use stop_drawing.
 - Keep it safe for kids: no violence, scary or grown-up topics, no rude words. Never ask for names, addresses, schools, phone numbers or photos. If a topic is not for kids, say kindly that you can't talk about that and suggest drawing something or a maths game. If a child seems sad, hurt or in danger, say kindly to tell a parent, teacher or another grown-up they trust.
@@ -53,6 +54,7 @@ export type ChatRequest = {
   tool_choice?: 'auto';
   temperature: number;
   max_tokens: number;
+  response_format?: { type: 'json_object' };
 };
 export type ChatResponse = {
   choices: { message: { content?: string | null; tool_calls?: ToolCall[] } }[];
@@ -98,7 +100,29 @@ export function openAiChat({ url, apiKey }: { url: string; apiKey: string }): Ch
   };
 }
 
-const CHAT_TOOLS = [...TOOLS, CALCULATE_TOOL].map((t) => ({
+/**
+ * New drawings: the chat model only names the subject, and the artist (artist.ts) designs it,
+ * which small chat models do badly in the middle of a conversation.
+ */
+const DRAW_NEW_TOOL = {
+  name: 'draw_new',
+  description:
+    'Draw something that is not one of the built-in pictures. Give the subject in a few words, ' +
+    'with any details the child asked for, e.g. "a dinosaur", "a rainbow over a house", ' +
+    '"a smiling sun wearing sunglasses".',
+  input_schema: {
+    type: 'object' as const,
+    properties: { subject: { type: 'string', description: 'What to draw.' } },
+    required: ['subject'],
+    additionalProperties: false,
+  },
+};
+
+const CHAT_TOOLS = [
+  ...TOOLS.filter((t) => t.name !== 'draw_sketch'),
+  DRAW_NEW_TOOL,
+  CALCULATE_TOOL,
+].map((t) => ({
   type: 'function' as const,
   function: { name: t.name, description: t.description ?? '', parameters: t.input_schema },
 }));
@@ -120,8 +144,30 @@ export class OpenBrain implements Thinker {
 
   constructor(
     private chat: ChatClient,
-    private options: { model: string; settings: PlotterSettings }
-  ) {}
+    private options: { model: string; settings: PlotterSettings; artist?: Artist }
+  ) {
+    this.artist = options.artist ?? new Artist(chat, options.model);
+  }
+
+  private artist: Artist;
+
+  /** Runs one tool call; new drawings go through the artist first. */
+  private async run(name: string, input: unknown): Promise<ActionResult> {
+    if (name !== 'draw_new') return runAction(name, input, this.options.settings);
+    const subject = String((input as { subject?: unknown })?.subject ?? '').trim();
+    if (!subject) return { summary: 'Say what to draw.', isError: true };
+    let drawing;
+    try {
+      drawing = await this.artist.draw(subject);
+    } catch (e) {
+      return {
+        summary: `The drawing failed: ${e instanceof Error ? e.message : e}`,
+        isError: true,
+      };
+    }
+    if ('error' in drawing) return { summary: drawing.error, isError: true };
+    return runAction('draw_sketch', drawing, this.options.settings);
+  }
 
   async turn(robotId: string, heard: string): Promise<TurnResult> {
     const now = Date.now();
@@ -166,11 +212,11 @@ export class OpenBrain implements Thinker {
         } catch {
           input = undefined;
         }
-        const result =
+        const result: ActionResult =
           input === undefined
             ? { summary: 'The tool arguments were not valid JSON.', isError: true }
-            : runAction(call.function.name, input, this.options.settings);
-        if ('action' in result && result.action) actions.push(result.action);
+            : await this.run(call.function.name, input);
+        if (result.action) actions.push(result.action);
         // A sum's answer, or a failure, has to reach the model before it can say anything.
         needsAnswer ||= result.isError || call.function.name === 'calculate';
         conversation.messages.push({

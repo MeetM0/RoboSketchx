@@ -9,6 +9,7 @@ import { level, readWav, resample, writeWav } from '../server/audio';
 import { Brain, type MessagesClient } from '../server/brain';
 import { calculate, formatNumber } from '../server/calculate';
 import { afterWakeWord } from '../server/wake';
+import { Artist, checkDrawing, parseDrawing } from '../server/artist';
 import {
   ChatError,
   forSpeech,
@@ -159,6 +160,7 @@ test('voice: the server answers typed and spoken turns and serves the files', as
     followUpMs: 20000,
     brain: 'claude',
     llm: { url: 'https://llm.test/chat', apiKey: '', model: 'small' },
+    artist: { url: 'https://llm.test/chat', apiKey: '', model: 'small' },
     claudeModel: 'claude-opus-5-5',
     claudeEffort: 'low',
     stt: { url: 'https://stt.test/transcribe', apiKey: 'k', model: 'm' },
@@ -326,4 +328,56 @@ test('voice: the open model draws in one call; a bad tool call falls back to wor
     requests[2].messages.slice(1).map((m) => m.role),
     ['user', 'assistant', 'tool', 'user']
   );
+});
+
+const STAR = 'M50 5 L61 39 L97 39 L68 61 L79 95 L50 74 L21 95 L32 61 L3 39 L39 39 Z';
+const GOOD_DRAWING = {
+  title: 'a star with a face',
+  paths: [
+    STAR,
+    'M42 50 A2 2 0 1 0 42 54 A2 2 0 1 0 42 50 Z',
+    'M58 50 A2 2 0 1 0 58 54 A2 2 0 1 0 58 50 Z',
+    'M43 62 Q50 68 57 62',
+  ],
+};
+
+test('voice: the artist checks a drawing and asks again when it is poor', async () => {
+  assert.match(checkDrawing(['M1 1 L2 2', 'M3 3 L4 4', 'M5 5 L6 6']), /too small/);
+  assert.match(checkDrawing(['M10 10 L90 90']), /too few/);
+  assert.equal(checkDrawing(GOOD_DRAWING.paths), '');
+  assert.deepEqual(
+    parseDrawing('Sure!\n```json\n' + JSON.stringify(GOOD_DRAWING) + '\n```'),
+    GOOD_DRAWING
+  );
+
+  const { chat, requests } = fakeChat([
+    { content: JSON.stringify({ title: 'tiny', paths: ['M1 1 L2 2', 'M3 3 L4 4', 'M5 5 L6 6'] }) },
+    { content: JSON.stringify(GOOD_DRAWING) },
+  ]);
+  const drawing = await new Artist(chat, 'artist-model').draw('a star with a face');
+  assert.deepEqual(drawing, GOOD_DRAWING);
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].model, 'artist-model');
+  assert.match(String(requests[1].messages.at(-1)!.content), /too small/, 'told what was wrong');
+  assert.ok(requests[0].messages.length > 4, 'gallery pictures shown as examples');
+});
+
+test('voice: the kids brain sends new drawings to the artist', async () => {
+  const brainChat = fakeChat([
+    {
+      content: 'Ooh, a star!',
+      tool_calls: [call('n1', 'draw_new', { subject: 'a star with a face' })],
+    },
+  ]);
+  const artistChat = fakeChat([{ content: JSON.stringify(GOOD_DRAWING) }]);
+  const brain = new OpenBrain(brainChat.chat, {
+    model: 'small',
+    settings,
+    artist: new Artist(artistChat.chat, 'big'),
+  });
+  const result = await brain.turn('k3', 'draw a star with a face');
+  assert.equal(result.reply, 'Ooh, a star!');
+  assert.equal(result.actions[0]?.type, 'draw');
+  assert.ok(brainChat.requests[0].tools?.some((t) => t.function.name === 'draw_new'));
+  assert.ok(!brainChat.requests[0].tools?.some((t) => t.function.name === 'draw_sketch'));
 });

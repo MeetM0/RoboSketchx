@@ -56,6 +56,7 @@ server on your network (or in the cloud) does the thinking.
 | --- | --- |
 | `server/index.ts` | HTTP server: routes, robot token, the "stop" fast path |
 | `server/open-brain.ts` | The kids' brain: a small open model through any OpenAI-compatible chat API |
+| `server/artist.ts` | Designs new drawings: illustrator prompt, gallery pictures as examples, quality check and one retry |
 | `server/calculate.ts` | Exact arithmetic for the calculator tool (a small parser, never `eval`) |
 | `server/brain.ts` | The Claude brain: system prompt, tools, history |
 | `server/actions.ts` | The tools: picture, sketch or text → checked G-code |
@@ -148,6 +149,8 @@ curl -s http://localhost:8787/v1/turn -H "Authorization: Bearer $ROBOT_TOKEN" -H
 | `LLM_URL` | Groq's `/openai/v1/chat/completions` | Any OpenAI-compatible chat endpoint (Ollama, LM Studio, vLLM ...) |
 | `LLM_MODEL` | `llama-3.1-8b-instant` | Must support tool calling. Providers retire models often: if it's gone, the server lists the ones you can use when it starts |
 | `LLM_API_KEY` | `GROQ_API_KEY` | Not needed for Ollama |
+| `ARTIST_MODEL` | `LLM_MODEL` | Designs new drawings; a bigger model draws better (used only for drawings) |
+| `ARTIST_URL`, `ARTIST_API_KEY` | `LLM_URL`, `LLM_API_KEY` | To use another provider for drawings |
 | `ANTHROPIC_API_KEY` | (for `BRAIN=claude`) | |
 | `CLAUDE_MODEL` | `claude-opus-5-5` | `claude-haiku-5-5` is much cheaper and quicker, with simpler drawings |
 | `CLAUDE_EFFORT` | `low` | `low` keeps spoken answers fast; `medium` or `high` for more careful drawings |
