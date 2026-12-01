@@ -5,7 +5,7 @@ import { DEFAULT_PLOTTER_SETTINGS, penUpLine } from '../lib/plot';
 import { readWav, level } from './audio';
 import { Brain, type Thinker, type TurnResult } from './brain';
 import { loadConfig, type ServerConfig } from './config';
-import { ChatError, OpenBrain, openAiChat } from './open-brain';
+import { ChatError, checkModel, OpenBrain, openAiChat } from './open-brain';
 import { synthesize, transcribe } from './speech';
 import * as store from './store';
 
@@ -113,7 +113,7 @@ function describeError(e: unknown) {
   if (e instanceof Anthropic.APIConnectionError) return 'Could not reach the AI.';
   if (e instanceof Anthropic.APIError) return `AI error ${e.status}.`;
   if (e instanceof ChatError)
-    return e.status === 429 ? 'The AI is busy, try again in a moment.' : `AI error ${e.status}.`;
+    return e.status === 429 ? 'The AI is busy, try again in a moment.' : e.message;
   return e instanceof Error ? e.message : String(e);
 }
 
@@ -156,5 +156,7 @@ if (require.main === module) {
   const model = config.brain === 'claude' ? config.claudeModel : config.llm.model;
   createApp(config, brain).listen(config.port, () => {
     console.log(`RoboSketch voice server on port ${config.port} (${model})`);
+    if (config.brain === 'open')
+      void checkModel(config.llm).then((warning) => warning && console.warn(`\n${warning}\n`));
   });
 }

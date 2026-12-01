@@ -236,6 +236,7 @@ test("voice: the calculator does kids' sums exactly and runs nothing else", () =
 
 test('voice: speech text loses markdown and emoji', () => {
   assert.equal(forSpeech('**Great job!** 🎉 7 x 8 is 56.'), 'Great job! 7 x 8 is 56.');
+  assert.equal(forSpeech('<think>7 times 8...</think>It is 56!'), 'It is 56!');
 });
 
 /** A fake OpenAI-compatible chat API that replays scripted replies. */

@@ -78,7 +78,20 @@ export function openAiChat({ url, apiKey }: { url: string; apiKey: string }): Ch
       },
       body: JSON.stringify(request),
     });
-    if (!res.ok) throw new ChatError(res.status, `Chat ${res.status}: ${await res.text()}`);
+    if (!res.ok) {
+      const body = await res.text();
+      let detail = body.slice(0, 300);
+      try {
+        detail = (JSON.parse(body) as { error?: { message?: string } }).error?.message ?? detail;
+      } catch {}
+      const hint =
+        res.status === 404
+          ? ` Check LLM_MODEL ("${request.model}") is a model the provider lists, and LLM_URL (${url}).`
+          : res.status === 401
+            ? ' Check the API key (LLM_API_KEY or GROQ_API_KEY).'
+            : '';
+      throw new ChatError(res.status, `AI error ${res.status}: ${detail}${hint}`);
+    }
     return (await res.json()) as ChatResponse;
   };
 }
@@ -91,6 +104,7 @@ const CHAT_TOOLS = [...TOOLS, CALCULATE_TOOL].map((t) => ({
 /** Small models sometimes add markdown or emoji even when told not to; the speaker would read them. */
 export function forSpeech(text: string): string {
   return text
+    .replace(/<think>[\s\S]*?(<\/think>|$)/g, '') // reasoning models' private thinking
     .replace(/[*_#`~>|]/g, '')
     .replace(/\p{Extended_Pictographic}/gu, '')
     .replace(/\s+/g, ' ')
@@ -190,5 +204,40 @@ export class OpenBrain implements Thinker {
       void tool_choice;
       return (await this.chat(plain)).choices[0]?.message ?? {};
     }
+  }
+}
+
+/**
+ * Checks at startup that the model exists at the endpoint, so a retired or misspelled model
+ * shows up straight away with the list to choose from. Returns a warning, or null if all is
+ * well or the endpoint has no model list.
+ */
+export async function checkModel({
+  url,
+  apiKey,
+  model,
+}: {
+  url: string;
+  apiKey: string;
+  model: string;
+}) {
+  const listUrl = url.replace(/\/chat\/completions\/?$/, '/models');
+  if (listUrl === url) return null;
+  try {
+    const res = await fetch(listUrl, {
+      headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
+    });
+    if (res.status === 401) return 'The AI key was refused: check GROQ_API_KEY (or LLM_API_KEY).';
+    if (!res.ok) return null;
+    const ids = ((await res.json()) as { data?: { id: string }[] }).data?.map((m) => m.id) ?? [];
+    if (!ids.length || ids.includes(model)) return null;
+    // Speech, safety-classifier and voice models can't chat.
+    const chat = ids.filter((id) => !/whisper|guard|tts|playai|orpheus|distil/i.test(id)).sort();
+    return (
+      `The model "${model}" isn't available here. Set LLM_MODEL to one of these and restart:\n  ` +
+      chat.join('\n  ')
+    );
+  } catch {
+    return null;
   }
 }

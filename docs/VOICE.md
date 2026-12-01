@@ -131,7 +131,7 @@ curl -s http://localhost:8787/v1/turn -H "Authorization: Bearer $ROBOT_TOKEN" -H
 | `PORT` | `8787` | |
 | `BRAIN` | `open` | `open` for the small open model, `claude` for Claude |
 | `LLM_URL` | Groq's `/openai/v1/chat/completions` | Any OpenAI-compatible chat endpoint (Ollama, LM Studio, vLLM ...) |
-| `LLM_MODEL` | `llama-3.1-8b-instant` | Must support tool calling |
+| `LLM_MODEL` | `llama-3.1-8b-instant` | Must support tool calling. Providers retire models often: if it's gone, the server lists the ones you can use when it starts |
 | `LLM_API_KEY` | `GROQ_API_KEY` | Not needed for Ollama |
 | `ANTHROPIC_API_KEY` | (for `BRAIN=claude`) | |
 | `CLAUDE_MODEL` | `claude-opus-5-5` | `claude-haiku-5-5` is much cheaper and quicker, with simpler drawings |
