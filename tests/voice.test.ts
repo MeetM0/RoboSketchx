@@ -159,7 +159,7 @@ test('voice: the server answers typed and spoken turns and serves the files', as
     claudeModel: 'claude-opus-5-5',
     claudeEffort: 'low',
     stt: { url: 'https://stt.test/transcribe', apiKey: 'k', model: 'm' },
-    tts: { url: 'https://tts.test/speech', apiKey: 'k', model: 'm', voice: 'v' },
+    tts: { engine: 'api', url: 'https://tts.test/speech', apiKey: 'k', model: 'm', voice: 'v' },
   };
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {

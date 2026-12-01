@@ -1,3 +1,9 @@
+import { execFile } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+
 import { readWav, resample, ROBOT_SAMPLE_RATE, writeWav } from './audio';
 import type { ServerConfig } from './config';
 
@@ -20,8 +26,39 @@ export async function transcribe(wav: Uint8Array, config: ServerConfig['stt']): 
   return (text ?? '').trim();
 }
 
-/** Text to speech through an OpenAI-compatible speech endpoint, as a 16 kHz mono WAV. */
+/** Text to speech, as a 16 kHz mono WAV. */
 export async function synthesize(text: string, config: ServerConfig['tts']): Promise<Uint8Array> {
+  return config.engine === 'say' ? macSay(text, config.voice) : speechApi(text, config);
+}
+
+/** The voice built into macOS (`say`): free and offline. `say -v '?'` lists the voices. */
+async function macSay(text: string, voice: string): Promise<Uint8Array> {
+  const dir = await mkdtemp(join(tmpdir(), 'robosketch-say-'));
+  try {
+    const input = join(dir, 'reply.txt');
+    const output = join(dir, 'reply.wav');
+    // Text from a file, not the command line, so nothing in it is read as an option.
+    await writeFile(input, text);
+    await promisify(execFile)('say', [
+      '-v',
+      voice,
+      '-f',
+      input,
+      '-o',
+      output,
+      '--file-format=WAVE',
+      `--data-format=LEI16@${ROBOT_SAMPLE_RATE}`,
+    ]);
+    return writeWav(resample(readWav(await readFile(output)), ROBOT_SAMPLE_RATE));
+  } catch (e) {
+    throw new Error(`Text to speech (say) failed: ${e instanceof Error ? e.message : e}`);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** An OpenAI-compatible speech endpoint. */
+async function speechApi(text: string, config: ServerConfig['tts']): Promise<Uint8Array> {
   const response = await fetch(config.url, {
     method: 'POST',
     headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },

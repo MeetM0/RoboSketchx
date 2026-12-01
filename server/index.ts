@@ -155,7 +155,8 @@ if (require.main === module) {
       : new OpenBrain(openAiChat(config.llm), { model: config.llm.model, settings });
   const model = config.brain === 'claude' ? config.claudeModel : config.llm.model;
   createApp(config, brain).listen(config.port, () => {
-    console.log(`RoboSketch voice server on port ${config.port} (${model})`);
+    const voice = config.tts.engine === 'say' ? `Mac voice ${config.tts.voice}` : config.tts.model;
+    console.log(`RoboSketch voice server on port ${config.port} (${model}, ${voice})`);
     if (config.brain === 'open')
       void checkModel(config.llm).then((warning) => warning && console.warn(`\n${warning}\n`));
   });

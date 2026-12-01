@@ -23,12 +23,23 @@ export type ServerConfig = {
   claudeEffort: 'low' | 'medium' | 'high';
   /** Speech to text: an OpenAI-compatible transcription endpoint (Groq by default). */
   stt: { url: string; apiKey: string; model: string; language?: string };
-  /** Text to speech: an OpenAI-compatible speech endpoint. */
-  tts: { url: string; apiKey: string; model: string; voice: string };
+  /**
+   * Text to speech: "api" (an OpenAI-compatible speech endpoint) or "say" (the voice built into
+   * macOS: free, offline, no key).
+   */
+  tts: { engine: 'api' | 'say'; url: string; apiKey: string; model: string; voice: string };
 };
 
 export function loadConfig(): ServerConfig {
   const groqKey = process.env.GROQ_API_KEY ?? '';
+  const ttsKey = process.env.TTS_API_KEY ?? process.env.OPENAI_API_KEY ?? '';
+  // With no speech key on a Mac, use the Mac's own voice.
+  const ttsEngine =
+    process.env.TTS_ENGINE === 'say' || process.env.TTS_ENGINE === 'api'
+      ? process.env.TTS_ENGINE
+      : !ttsKey && process.platform === 'darwin'
+        ? 'say'
+        : 'api';
   return {
     port: Number(process.env.PORT ?? 8787),
     robotToken: required('ROBOT_TOKEN'),
@@ -47,10 +58,11 @@ export function loadConfig(): ServerConfig {
       language: process.env.STT_LANGUAGE || undefined,
     },
     tts: {
+      engine: ttsEngine,
       url: process.env.TTS_URL ?? 'https://api.openai.com/v1/audio/speech',
-      apiKey: process.env.TTS_API_KEY ?? process.env.OPENAI_API_KEY ?? '',
+      apiKey: ttsKey,
       model: process.env.TTS_MODEL ?? 'gpt-4o-mini-tts',
-      voice: process.env.TTS_VOICE ?? 'alloy',
+      voice: process.env.TTS_VOICE ?? (ttsEngine === 'say' ? 'Samantha' : 'alloy'),
     },
   };
 }

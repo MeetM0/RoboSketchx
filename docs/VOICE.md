@@ -140,10 +140,11 @@ curl -s http://localhost:8787/v1/turn -H "Authorization: Bearer $ROBOT_TOKEN" -H
 | `STT_URL` | Groq's `/openai/v1/audio/transcriptions` | Any OpenAI-compatible transcription endpoint |
 | `STT_MODEL` | `whisper-large-v3-turbo` | |
 | `STT_LANGUAGE` | (auto) | e.g. `en`; setting it makes short phrases more reliable |
-| `OPENAI_API_KEY` or `TTS_API_KEY` | (required) | |
+| `TTS_ENGINE` | `say` on a Mac with no speech key, else `api` | `say` is the free voice built into macOS; `api` an online speech API |
+| `OPENAI_API_KEY` or `TTS_API_KEY` | (for `api`) | |
 | `TTS_URL` | OpenAI's `/v1/audio/speech` | Any OpenAI-compatible speech endpoint that can return WAV |
 | `TTS_MODEL` | `gpt-4o-mini-tts` | |
-| `TTS_VOICE` | `alloy` | |
+| `TTS_VOICE` | `Samantha` (`say`), `alloy` (`api`) | On a Mac, `say -v '?'` lists the voices |
 
 If text-to-speech fails, the turn still works: the robot gets the reply text with no audio.
 
