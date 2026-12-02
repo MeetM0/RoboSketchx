@@ -22,7 +22,7 @@ export type ServerConfig = {
   /** Paints new drawings as colouring pages to trace (image-artist.ts); null when not set up. */
   image: { url: string; apiKey: string; model: string; size: string; prompt: string } | null;
   /** The model that designs new drawings (artist.ts): the chat model unless set; a bigger one draws better. */
-  artist: { url: string; apiKey: string; model: string };
+  artist: { url: string; apiKey: string; model: string; style?: 'free' | 'guided' };
   /** Claude model that decides what to say and do (brain "claude"). */
   claudeModel: string;
   /** Thinking depth: low keeps voice replies fast. */
@@ -75,7 +75,12 @@ export function loadConfig({ needsToken = true } = {}): ServerConfig {
           prompt: process.env.IMAGE_PROMPT ?? DEFAULT_IMAGE_PROMPT,
         }
       : null,
-    artist: artistConfig(groqKey),
+    artist: {
+      ...artistConfig(groqKey),
+      ...(process.env.ARTIST_STYLE === 'free' || process.env.ARTIST_STYLE === 'guided'
+        ? { style: process.env.ARTIST_STYLE }
+        : {}),
+    },
     claudeModel: process.env.CLAUDE_MODEL ?? 'claude-opus-5-5',
     claudeEffort: (process.env.CLAUDE_EFFORT as ServerConfig['claudeEffort']) ?? 'low',
     stt: {

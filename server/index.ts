@@ -57,7 +57,8 @@ export function drawerFromConfig(
       config.artist.model.startsWith('claude-')
         ? claudeChat(new Anthropic())
         : openAiChat({ ...config.artist, maxWaitSeconds }),
-      config.artist.model
+      config.artist.model,
+      config.artist.style
     ),
     imageArtist: config.image ? new ImageArtist(config.image) : undefined,
     settings,

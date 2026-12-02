@@ -9,7 +9,7 @@ import { level, readWav, resample, writeWav } from '../server/audio';
 import { Brain, type MessagesClient } from '../server/brain';
 import { calculate, formatNumber } from '../server/calculate';
 import { afterWakeWord } from '../server/wake';
-import { Artist, checkDrawing } from '../server/artist';
+import { Artist, checkDrawing, defaultStyle } from '../server/artist';
 import { parseTransform, svgToLayers } from '../server/svg';
 import { Drawer } from '../server/drawer';
 import { claudeChat } from '../server/claude-chat';
@@ -373,8 +373,16 @@ test('voice: the artist lets the model draw SVG, checks it, and asks again when 
   assert.equal(drawing.sketch.strokes.length, 6, 'star, 2 eyes, smile, 2 lines; text skipped');
   assert.equal(requests.length, 2);
   assert.equal(requests[0].model, 'artist-model');
-  assert.equal(requests[0].messages.length, 2, 'just the template and the subject');
-  assert.match(String(requests[0].messages[0].content), /<svg/);
+  assert.equal(requests[0].messages.length, 6, 'an open model gets guidance and two examples');
+  assert.match(String(requests[0].messages[0].content), /How to draw well/);
+  assert.match(String(requests[0].messages[2].content), /<svg/);
+
+  const free = fakeChat([{ content: GOOD_SVG }]);
+  await new Artist(free.chat, 'gemini-3.5-flash-lite').draw('a star');
+  assert.equal(free.requests[0].messages.length, 2, 'a strong model gets just the template');
+  assert.doesNotMatch(String(free.requests[0].messages[0].content), /How to draw well/);
+  assert.equal(defaultStyle('claude-haiku-5-5'), 'free');
+  assert.equal(defaultStyle('openai/gpt-oss-120b'), 'guided');
   assert.match(String(requests[1].messages.at(-1)!.content), /too small/, 'told what was wrong');
 });
 

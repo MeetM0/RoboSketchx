@@ -58,7 +58,7 @@ server on your network (or in the cloud) does the thinking.
 | `server/open-brain.ts` | The kids' brain: a small open model through any OpenAI-compatible chat API |
 | `server/image-artist.ts` | Best drawings: an image AI paints a colouring page, the app's line-art tracer turns it into pen strokes |
 | `server/claude-chat.ts` | Lets a Claude model be the artist, through the Anthropic SDK |
-| `server/artist.ts` | Designs new drawings: the model draws freely as SVG from a short template; checked, retried once if poor |
+| `server/artist.ts` | Designs new drawings as SVG: strong models (Claude, Gemini) draw freely from a short template; smaller open models get guidance and two worked examples (`ARTIST_STYLE=free` or `guided` overrides). Checked, retried once if poor |
 | `server/svg.ts` | Reads any SVG (paths, shapes, groups, transforms) into pen strokes; filled shapes hide what's behind |
 | `server/calculate.ts` | Exact arithmetic for the calculator tool (a small parser, never `eval`) |
 | `server/brain.ts` | The Claude brain: system prompt, tools, history |

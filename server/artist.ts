@@ -5,12 +5,13 @@ import { ChatError, type ChatClient, type ChatMessage, type ChatRequest } from '
 import { svgToLayers } from './svg';
 
 // The artist: designs a new line drawing when a child asks for something that isn't in the
-// gallery. The model draws it however it likes, as an ordinary SVG; we only tell it what a
-// one-pen robot can't do. Our code reads the SVG (svg.ts), hides lines behind filled shapes in
+// gallery, as an ordinary SVG. Strong models draw it however they like: we only tell them what
+// a one-pen robot can't do. Smaller open models get guidance and worked examples as well,
+// because left free they draw blobs (artist style "guided"). Our code reads the SVG (svg.ts), hides lines behind filled shapes in
 // front (layers.ts), checks the result, and asks once more if it's poor. The G-code is made
 // from the strokes by the same checked code as everything else.
 
-const SYSTEM = `You draw pictures for a children's drawing robot that holds one pen over paper.
+const FREE = `You draw pictures for a children's drawing robot that holds one pen over paper.
 
 Reply with one SVG and nothing else, starting from this template:
 
@@ -26,19 +27,103 @@ What the robot can draw:
 
 Make it a cheerful drawing a child would love to colour in.`;
 
+/**
+ * For smaller open models, which draw poorly when left to themselves (blobs and loose parts):
+ * the same template plus how to draw well, and two worked examples.
+ */
+const GUIDED = `${FREE}
+
+How to draw well:
+- First, in an SVG comment, plan like an artist in 2 to 5 sentences: the parts, their sizes, and where each sits relative to the others (on top, inside, touching, behind).
+- List elements from BACK to FRONT: things behind first, things in front last (a head after the body it sits in front of; eyes after the head). Filled shapes then hide what's behind them, so overlap parts freely.
+- Pick the view that shows the subject best: most animals and vehicles from the SIDE (a dinosaur's long neck, tail and big back legs; a car's wheels); people, robots and faces from the front.
+- Draw what makes this subject itself: its real silhouette, as one closed path with Q or C curves when it isn't a simple circle (like the whale's body). Don't build every animal from a round head on a round body.
+- The subject spans about 80 units of the box, centred, in 12 to 35 elements: the main outlines, then the details that make it recognisable and fun.
+- Parts connect: a head sits on or overlaps the body; ears, horns and hats overlap the head; arms and legs start inside the body. Nothing floats with a gap.
+- Characters' arms, legs, tails and necks have thickness (ellipses, rounded rects or closed curved paths), not single lines. Single lines only for thin things: whiskers, sticks, strings.
+- Living things have smooth, rounded shapes, not boxes.`;
+
+/** Worked examples for the guided style. */
+const EXAMPLES: [string, string][] = [
+  [
+    'a snowman with a hat and scarf',
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="white" stroke="black" stroke-width="1">
+  <title>a snowman with a hat and scarf</title>
+  <!-- Three snowballs stacked and just touching: a big base at the bottom, a middle body, a small head on top. A top hat sits on the head: a brim across the top of the head and a tall crown. A scarf wraps the neck where head meets body, with one end hanging down. Stick arms come out of the sides of the body. Face: two eyes, a carrot nose, a smile. Three buttons down the body. -->
+  <circle cx="50" cy="80" r="16"/> <!-- base -->
+  <circle cx="50" cy="52" r="12"/> <!-- body -->
+  <circle cx="50" cy="31" r="9"/> <!-- head -->
+  <rect x="39" y="20" width="22" height="3" rx="1"/> <!-- hat brim -->
+  <polyline points="43,20 43,6 57,6 57,20" fill="none"/> <!-- hat crown -->
+  <line x1="43" y1="16" x2="57" y2="16"/> <!-- hat band -->
+  <circle cx="46.5" cy="29" r="1.2"/> <!-- left eye -->
+  <circle cx="53.5" cy="29" r="1.2"/> <!-- right eye -->
+  <polygon points="50,31 57,32.5 50,33.5"/> <!-- carrot nose -->
+  <path d="M45.5 35 Q50 38.5 54.5 35" fill="none"/> <!-- smile -->
+  <path d="M41.5 38.5 Q50 43 58.5 38.5" fill="none"/> <!-- scarf top -->
+  <path d="M41 41.5 Q50 46 59 41.5" fill="none"/> <!-- scarf bottom -->
+  <polyline points="53,44 55.5,55 59.5,54 57,43" fill="none"/> <!-- scarf end -->
+  <circle cx="50" cy="49" r="1.3"/> <!-- button -->
+  <circle cx="50" cy="55" r="1.3"/> <!-- button -->
+  <circle cx="50" cy="61" r="1.3"/> <!-- button -->
+  <polyline points="38.5,50 24,40" fill="none"/> <!-- left arm -->
+  <line x1="28" y1="42.7" x2="26" y2="36"/> <!-- left twig -->
+  <polyline points="61.5,50 76,40" fill="none"/> <!-- right arm -->
+  <line x1="72" y1="42.7" x2="74" y2="36"/> <!-- right twig -->
+  <line x1="24" y1="96" x2="76" y2="96"/> <!-- ground -->
+</svg>`,
+  ],
+  [
+    'a whale',
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="white" stroke="black" stroke-width="1">
+  <title>a whale</title>
+  <!-- Side view, facing left. The whale's long rounded body is one big curved outline from the nose on the left to the tail on the right, where the flukes rise up. A flipper sits in front of the belly. An eye and a smile near the front, a groove along the belly, a water spout from the blowhole on top, and waves below. -->
+  <path d="M6 54 C6 34 28 24 50 26 C66 27 76 34 82 42 L88 38 Q92 30 98 26 Q97 38 92 45 Q97 50 99 58 Q92 56 87 51 L82 52 C78 64 60 72 40 72 C20 72 6 66 6 54 Z"/> <!-- body and tail -->
+  <path d="M14 62 Q38 71 66 62" fill="none"/> <!-- belly groove -->
+  <path d="M38 60 Q42 75 53 74 Q51 65 45 58 Z"/> <!-- flipper -->
+  <circle cx="22" cy="46" r="2"/> <!-- eye -->
+  <circle cx="22.7" cy="45.3" r="0.6"/> <!-- eye shine -->
+  <path d="M8 55 Q16 60 27 56" fill="none"/> <!-- smile -->
+  <line x1="30" y1="28.5" x2="34" y2="28"/> <!-- blowhole -->
+  <path d="M31 26 Q28 17 21 13" fill="none"/> <!-- spout left -->
+  <path d="M32 26 Q32 15 31 8" fill="none"/> <!-- spout middle -->
+  <path d="M33 26 Q36 16 43 12" fill="none"/> <!-- spout right -->
+  <circle cx="19" cy="10" r="1.2"/> <!-- drop -->
+  <circle cx="45" cy="9" r="1.2"/> <!-- drop -->
+  <path d="M2 84 Q10 79 18 84 Q26 89 34 84 Q42 79 50 84 Q58 89 66 84 Q74 79 82 84 Q90 89 98 84" fill="none"/> <!-- waves -->
+  <path d="M20 92 Q28 88 36 92 Q44 96 52 92" fill="none"/> <!-- small wave -->
+</svg>`,
+  ],
+];
+
+/** "free": the model draws however it likes. "guided": rules and examples, for weaker models. */
+export type ArtistStyle = 'free' | 'guided';
+
+/** Strong models (Claude, Gemini) draw best left free; smaller open models need guidance. */
+export function defaultStyle(model: string): ArtistStyle {
+  return /^(claude-|gemini)/i.test(model) ? 'free' : 'guided';
+}
+
 export type ArtistResult = { title: string; sketch: Sketch } | { error: string };
 
 export class Artist {
   constructor(
     private chat: ChatClient,
-    private model: string
+    private model: string,
+    private style: ArtistStyle = defaultStyle(model)
   ) {}
 
   async draw(subject: string): Promise<ArtistResult> {
     const messages: ChatMessage[] = [
-      { role: 'system', content: SYSTEM },
-      { role: 'user', content: `Draw: ${subject}` },
+      { role: 'system', content: this.style === 'free' ? FREE : GUIDED },
     ];
+    if (this.style === 'guided') {
+      for (const [example, svg] of EXAMPLES) {
+        messages.push({ role: 'user', content: `Draw: ${example}` });
+        messages.push({ role: 'assistant', content: svg });
+      }
+    }
+    messages.push({ role: 'user', content: `Draw: ${subject}` });
     let problem = '';
     for (let attempt = 0; attempt < 2; attempt++) {
       const request: ChatRequest = {
