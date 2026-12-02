@@ -57,6 +57,7 @@ server on your network (or in the cloud) does the thinking.
 | `server/index.ts` | HTTP server: routes, robot token, the "stop" fast path |
 | `server/open-brain.ts` | The kids' brain: a small open model through any OpenAI-compatible chat API |
 | `server/image-artist.ts` | Best drawings: an image AI paints a colouring page, the app's line-art tracer turns it into pen strokes |
+| `server/claude-chat.ts` | Lets a Claude model be the artist, through the Anthropic SDK |
 | `server/artist.ts` | Designs new drawings: illustrator prompt, gallery pictures as examples, quality check and one retry |
 | `server/calculate.ts` | Exact arithmetic for the calculator tool (a small parser, never `eval`) |
 | `server/brain.ts` | The Claude brain: system prompt, tools, history |
@@ -150,7 +151,7 @@ curl -s http://localhost:8787/v1/turn -H "Authorization: Bearer $ROBOT_TOKEN" -H
 | `LLM_URL` | Groq's `/openai/v1/chat/completions` | Any OpenAI-compatible chat endpoint (Ollama, LM Studio, vLLM ...) |
 | `LLM_MODEL` | `llama-3.1-8b-instant` | Must support tool calling. Providers retire models often: if it's gone, the server lists the ones you can use when it starts |
 | `LLM_API_KEY` | `GROQ_API_KEY` | Not needed for Ollama |
-| `ARTIST_MODEL` | `LLM_MODEL` | Designs new drawings; a bigger model draws better (used only for drawings) |
+| `ARTIST_MODEL` | `LLM_MODEL` | Designs new drawings; a bigger model draws better (used only for drawings). A `claude-…` model (e.g. `claude-haiku-5-5`, about $0.002 a drawing) uses Anthropic's API and needs `ANTHROPIC_API_KEY` |
 | `IMAGE_API_KEY` | (unset) | Turns on the image artist: an image AI paints a colouring page, RoboSketch traces it. The best drawings; a small cost per new drawing |
 | `IMAGE_URL` | OpenAI's `/v1/images/generations` | Any OpenAI-style image endpoint, e.g. Together AI |
 | `IMAGE_MODEL` | `gpt-image-1-mini` | e.g. `black-forest-labs/FLUX.1-schnell` on Together AI |

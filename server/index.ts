@@ -9,6 +9,7 @@ import { readWav, level } from './audio';
 import { Brain, type Thinker, type TurnResult } from './brain';
 import { loadConfig, type ServerConfig } from './config';
 import { Artist } from './artist';
+import { claudeChat } from './claude-chat';
 import { ImageArtist } from './image-artist';
 import { ChatError, checkModel, OpenBrain, openAiChat } from './open-brain';
 import { synthesize, transcribe } from './speech';
@@ -51,7 +52,13 @@ export function drawerFromConfig(
   maxWaitSeconds = 8
 ) {
   return new Drawer({
-    artist: new Artist(openAiChat({ ...config.artist, maxWaitSeconds }), config.artist.model),
+    artist: new Artist(
+      // A Claude model draws through Anthropic's API; anything else through the open-model API.
+      config.artist.model.startsWith('claude-')
+        ? claudeChat(new Anthropic())
+        : openAiChat({ ...config.artist, maxWaitSeconds }),
+      config.artist.model
+    ),
     imageArtist: config.image ? new ImageArtist(config.image) : undefined,
     settings,
   });
@@ -270,6 +277,7 @@ if (require.main === module) {
         ['ARTIST_MODEL', config.artist],
       ] as const) {
         if (what === 'ARTIST_MODEL' && llm.model === config.llm.model) continue;
+        if (llm.model.startsWith('claude-')) continue;
         void checkModel(llm).then((warning) => warning && console.warn(`\n${what}: ${warning}\n`));
       }
   });

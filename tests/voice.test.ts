@@ -11,6 +11,7 @@ import { calculate, formatNumber } from '../server/calculate';
 import { afterWakeWord } from '../server/wake';
 import { Artist, checkDrawing, parseDrawing } from '../server/artist';
 import { Drawer } from '../server/drawer';
+import { claudeChat } from '../server/claude-chat';
 import { layeredSketch } from '../server/layers';
 import { sketchFromPaths } from '../server/actions';
 import { decodeImage, ImageArtist } from '../server/image-artist';
@@ -540,4 +541,32 @@ test('voice: a rate limit says how long to wait', () => {
   assert.equal(retryAfterFromMessage('Please try again in 30.735s. Need more tokens?'), 30.735);
   assert.equal(retryAfterFromMessage('Please try again in 1m2.5s.'), 62.5);
   assert.equal(retryAfterFromMessage('nothing here'), 0);
+});
+
+test('voice: Claude can be the artist through the Messages API', async () => {
+  const requests: Anthropic.Beta.MessageCreateParamsNonStreaming[] = [];
+  const client: MessagesClient = {
+    beta: {
+      messages: {
+        create: async (body) => {
+          requests.push(structuredClone(body));
+          return {
+            stop_reason: 'end_turn',
+            content: [
+              { type: 'thinking', thinking: '', signature: 's' },
+              text(JSON.stringify(GOOD_DRAWING)),
+            ],
+          } as unknown as Anthropic.Beta.BetaMessage;
+        },
+      },
+    },
+  };
+  const drawing = await new Artist(claudeChat(client), 'claude-haiku-5-5').draw('a star');
+  assert.deepEqual(drawing, GOOD_DRAWING);
+  const sent = requests[0];
+  assert.equal(sent.model, 'claude-haiku-5-5');
+  assert.match(String(sent.system), /illustrator/);
+  assert.equal(sent.messages[0].role, 'user');
+  assert.equal(sent.fallbacks, undefined, 'Haiku has no server-side fallbacks');
+  assert.ok(!('temperature' in sent), 'no sampling settings: current models reject them');
 });

@@ -29,7 +29,7 @@ const IDLE_RESET_MS = 5 * 60 * 1000;
 /** ...or after this many turns, which keeps each request small. */
 const MAX_TURNS = 30;
 /** Models that accept server-side refusal fallbacks. */
-const FALLBACK_MODELS = new Set([
+export const FALLBACK_MODELS = new Set([
   'claude-opus-5-5',
   'claude-opus-5',
   'claude-sonnet-5-5',
