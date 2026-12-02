@@ -343,11 +343,14 @@ const GOOD_DRAWING = {
     'M42 50 A2 2 0 1 0 42 54 A2 2 0 1 0 42 50 Z',
     'M58 50 A2 2 0 1 0 58 54 A2 2 0 1 0 58 50 Z',
     'M43 62 Q50 68 57 62',
+    'M30 20 L25 12',
+    'M70 20 L75 12',
   ],
 };
 
 test('voice: the artist checks a drawing and asks again when it is poor', async () => {
-  assert.match(checkDrawing(['M1 1 L2 2', 'M3 3 L4 4', 'M5 5 L6 6']), /too small/);
+  const tiny = ['M1 1 L2 2', 'M3 3 L4 4', 'M5 5 L6 6', 'M7 7 L8 8', 'M9 9 L10 10', 'M2 9 L3 9'];
+  assert.match(checkDrawing(tiny), /too small/);
   assert.match(checkDrawing(['M10 10 L90 90']), /too few/);
   assert.equal(checkDrawing(GOOD_DRAWING.paths), '');
   assert.deepEqual(
@@ -356,7 +359,7 @@ test('voice: the artist checks a drawing and asks again when it is poor', async 
   );
 
   const { chat, requests } = fakeChat([
-    { content: JSON.stringify({ title: 'tiny', paths: ['M1 1 L2 2', 'M3 3 L4 4', 'M5 5 L6 6'] }) },
+    { content: JSON.stringify({ title: 'tiny', paths: tiny }) },
     { content: JSON.stringify(GOOD_DRAWING) },
   ]);
   const drawing = await new Artist(chat, 'artist-model').draw('a star with a face');
@@ -365,6 +368,33 @@ test('voice: the artist checks a drawing and asks again when it is poor', async 
   assert.equal(requests[0].model, 'artist-model');
   assert.match(String(requests[1].messages.at(-1)!.content), /too small/, 'told what was wrong');
   assert.ok(requests[0].messages.length > 4, 'gallery pictures shown as examples');
+});
+
+test('voice: the artist turns named shapes into pen paths', () => {
+  const reply = JSON.stringify({
+    title: 'a face',
+    plan: 'A round head with eyes and a smile.',
+    shapes: [
+      { part: 'head', type: 'circle', cx: 50, cy: 50, r: 40 },
+      { part: 'ear', type: 'ellipse', cx: 12, cy: 50, rx: 4, ry: 8 },
+      { part: 'hat', type: 'rect', x: 30, y: 2, w: 40, h: 10, r: 2 },
+      { part: 'nose', type: 'line', x1: 50, y1: 45, x2: 50, y2: 55 },
+      {
+        part: 'mouth',
+        type: 'polyline',
+        points: [
+          [35, 65],
+          [50, 72],
+          [65, 65],
+        ],
+      },
+      { part: 'smile', type: 'path', d: 'M35 70 Q50 80 65 70' },
+      { part: 'nonsense', type: 'spiral' },
+    ],
+  });
+  const drawing = parseDrawing(reply)!;
+  assert.equal(drawing.paths.length, 6, 'unknown shapes are skipped');
+  assert.equal(checkDrawing(drawing.paths), '');
 });
 
 test('voice: the kids brain sends new drawings to the artist', async () => {
@@ -475,7 +505,7 @@ test('voice: POST /v1/draw turns words into G-code for a plotting script', async
     });
     assert.equal(res.status, 200);
     assert.match(await res.text(), /^; RoboSketch[\s\S]*G1 Z0\.00/);
-    assert.equal(res.headers.get('x-strokes'), '4');
+    assert.equal(res.headers.get('x-strokes'), '6');
   } finally {
     server.close();
   }

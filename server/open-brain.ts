@@ -56,6 +56,7 @@ export type ChatRequest = {
   temperature: number;
   max_tokens: number;
   response_format?: { type: 'json_object' };
+  reasoning_effort?: 'low' | 'medium' | 'high';
 };
 export type ChatResponse = {
   choices: { message: { content?: string | null; tool_calls?: ToolCall[] } }[];
