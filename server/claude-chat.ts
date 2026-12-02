@@ -42,6 +42,7 @@ export function claudeChat(client: MessagesClient): ChatClient {
             .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text')
             .map((b) => b.text)
             .join('');
-    return { choices: [{ message: { content: text } }] };
+    const finish_reason = response.stop_reason === 'max_tokens' ? 'length' : 'stop';
+    return { choices: [{ message: { content: text }, finish_reason }] };
   };
 }

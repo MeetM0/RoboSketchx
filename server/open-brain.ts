@@ -59,7 +59,11 @@ export type ChatRequest = {
   reasoning_effort?: 'low' | 'medium' | 'high';
 };
 export type ChatResponse = {
-  choices: { message: { content?: string | null; tool_calls?: ToolCall[] } }[];
+  choices: {
+    message: { content?: string | null; tool_calls?: ToolCall[] };
+    /** "length" when the reply hit max_tokens and was cut off. */
+    finish_reason?: string | null;
+  }[];
 };
 /** Sends one chat request (a fake in tests). */
 export type ChatClient = (request: ChatRequest) => Promise<ChatResponse>;

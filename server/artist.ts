@@ -167,7 +167,9 @@ export class Artist {
         model: this.model,
         messages,
         temperature: 0.6,
-        max_tokens: 4000,
+        // Thinking models (Gemini Flash, Claude, GPT) spend part of this on thinking. Groq's
+        // rate limit counts it in full, so gpt-oss there keeps a smaller one.
+        max_tokens: /gpt-oss/i.test(this.model) ? 4000 : 16000,
         // Reasoning models draw better with more thought (Groq's gpt-oss takes this setting).
         ...(/gpt-oss/i.test(this.model) ? { reasoning_effort: 'medium' as const } : {}),
       };
@@ -184,6 +186,10 @@ export class Artist {
       const content = response.choices[0]?.message.content ?? '';
       const layers = svgToLayers(content);
       problem = layers ? checkDrawing(layers) : 'The reply had no SVG.';
+      // A reply cut off mid-SVG reads as a tiny drawing: say what really happened.
+      if (problem && response.choices[0]?.finish_reason === 'length')
+        problem =
+          'Your reply was cut off before the SVG was finished: draw it with fewer, simpler shapes.';
       const sketch = layers && !problem ? hiddenLineSketch(layers) : null;
       if (sketch)
         return {

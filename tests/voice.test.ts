@@ -667,3 +667,15 @@ test('voice: the artist is shown related drawings; exact ones are drawn as they 
   assert.ok('sketch' in rocket && rocket.sketch.strokes.length > 2);
   assert.equal(none.requests.length, 0, 'no AI needed');
 });
+
+test('voice: a reply cut off mid-SVG is reported as cut off, with room to think', async () => {
+  const requests: ChatRequest[] = [];
+  const chat: ChatClient = async (request) => {
+    requests.push(structuredClone(request));
+    return { choices: [{ message: { content: TINY_SVG }, finish_reason: 'length' }] };
+  };
+  const drawing = await new Artist(chat, 'gemini-3.5-flash').draw('a star');
+  assert.ok('error' in drawing);
+  assert.match(drawing.error, /cut off/);
+  assert.equal(requests[0].max_tokens, 16000, 'thinking models get room to think');
+});
