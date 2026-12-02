@@ -187,7 +187,7 @@ From the command line, using the same `.env` settings:
 npm run draw -- "an astronaut"
 ```
 
-It writes `drawings/an-astronaut.gcode` (A4, 10 mm margin, safety-checked) and an `.svg`
+It writes `drawings/an-astronaut--<model>.gcode` (A4, 10 mm margin, safety-checked) and an `.svg`
 preview. Or from a running server, for a script on another machine:
 
 ```sh
