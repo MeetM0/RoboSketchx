@@ -23,6 +23,12 @@ export type ServerConfig = {
   image: { url: string; apiKey: string; model: string; size: string; prompt: string } | null;
   /** The model that designs new drawings (artist.ts): the chat model unless set; a bigger one draws better. */
   artist: { url: string; apiKey: string; model: string; style?: 'free' | 'guided' };
+  /**
+   * The drawing library (library.ts). "own": the artist is shown related drawings, and our own
+   * hand-picked ones are drawn as they are (default). "all": OpenMoji's are drawn as they are
+   * too. "examples": only shown to the artist. "off": not used.
+   */
+  library: 'own' | 'all' | 'examples' | 'off';
   /** Claude model that decides what to say and do (brain "claude"). */
   claudeModel: string;
   /** Thinking depth: low keeps voice replies fast. */
@@ -81,6 +87,7 @@ export function loadConfig({ needsToken = true } = {}): ServerConfig {
         ? { style: process.env.ARTIST_STYLE }
         : {}),
     },
+    library: (['all', 'examples', 'off'] as const).find((v) => v === process.env.LIBRARY) ?? 'own',
     claudeModel: process.env.CLAUDE_MODEL ?? 'claude-opus-5-5',
     claudeEffort: (process.env.CLAUDE_EFFORT as ServerConfig['claudeEffort']) ?? 'low',
     stt: {

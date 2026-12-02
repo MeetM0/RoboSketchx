@@ -59,6 +59,7 @@ server on your network (or in the cloud) does the thinking.
 | `server/image-artist.ts` | Best drawings: an image AI paints a colouring page, the app's line-art tracer turns it into pen strokes |
 | `server/claude-chat.ts` | Lets a Claude model be the artist, through the Anthropic SDK |
 | `server/artist.ts` | Designs new drawings as SVG: strong models (Claude, Gemini) draw freely from a short template; smaller open models get guidance and two worked examples (`ARTIST_STYLE=free` or `guided` overrides). Checked, retried once if poor |
+| `server/library.ts` | The drawing library: our own hand-picked drawings plus about 950 OpenMoji outline drawings, looked up by what a child asks for. An exact match of our own is drawn as it is; otherwise the artist is shown the closest ones to build on |
 | `server/svg.ts` | Reads any SVG (paths, shapes, groups, transforms) into pen strokes; filled shapes hide what's behind |
 | `server/calculate.ts` | Exact arithmetic for the calculator tool (a small parser, never `eval`) |
 | `server/brain.ts` | The Claude brain: system prompt, tools, history |
@@ -154,6 +155,7 @@ curl -s http://localhost:8787/v1/turn -H "Authorization: Bearer $ROBOT_TOKEN" -H
 | `LLM_API_KEY` | `GROQ_API_KEY` | Not needed for Ollama |
 | `ARTIST_MODEL` | `claude-haiku-5-5` if `ANTHROPIC_API_KEY` is set; else `gemini-3.5-flash-lite` if `GEMINI_API_KEY` is set; else `openai/gpt-oss-120b` on Groq |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | (unset), `gemini-3.5-flash-lite` | Gemini's free tier draws well; set the model if Google renames it | Designs new drawings; a bigger model draws better (used only for drawings). A `claude-…` model (e.g. `claude-haiku-5-5`, about $0.002 a drawing) uses Anthropic's API and needs `ANTHROPIC_API_KEY` |
+| `LIBRARY` | `own` | The drawing library: `own` draws our own drawings as they are and shows the artist related ones; `all` also draws OpenMoji's as they are (free, instant, no AI); `examples` only shows them to the artist; `off` |
 | `IMAGE_API_KEY` | (unset) | Turns on the image artist: an image AI paints a colouring page, RoboSketch traces it. The best drawings; a small cost per new drawing |
 | `IMAGE_URL` | OpenAI's `/v1/images/generations` | Any OpenAI-style image endpoint, e.g. Together AI |
 | `IMAGE_MODEL` | `gpt-image-1-mini` | e.g. `black-forest-labs/FLUX.1-schnell` on Together AI |
@@ -212,6 +214,28 @@ Draws the subject with every model you have a key for, at once (Claude Haiku, So
 `OPENAI_MODELS`), and writes `drawings/compare/<subject>/index.html` showing the robot's strokes
 side by side. `COMPARE_MODELS=claude:claude-opus-5-5,gemini:gemini-3.5-flash,openai:<model>`
 picks the lineup.
+
+Each model draws twice, with and without the drawing library's related drawings, to show what
+the library adds (`COMPARE_LIBRARY=on` or `off` for one only). Use a subject the library
+doesn't have exactly, like "a dinosaur wearing a party hat".
+
+### The drawing library
+
+`server/library/own.json` holds our own hand-picked drawings (SVG in a 100 x 100 box, with a
+name and other words for it). Add the best drawings from `npm run compare` there: when a child
+asks for exactly that, the robot draws it straight away, with no AI.
+
+`server/library/openmoji.json` is built from [OpenMoji](https://openmoji.org)'s black outline
+emoji (animals, food, vehicles, places, toys, faces; weapons, alcohol and the like left out):
+
+```sh
+npm pack openmoji@17.0.0 && tar xzf openmoji-17.0.0.tgz
+npm run build-library -- package
+```
+
+All emojis designed by [OpenMoji](https://openmoji.org/) – the open-source emoji and icon
+project. License: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The library
+file is shared under the same licence; the app should show this credit too (e.g. in About).
 
 ### The wake word
 

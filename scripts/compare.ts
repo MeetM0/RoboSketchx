@@ -10,6 +10,11 @@
 //
 // OpenAI models are only tried when you name them (OPENAI_MODELS or COMPARE_MODELS), since
 // their names change often.
+//
+// Each model draws twice: once shown related drawings from the library (retrieval), once
+// without, to see what the library adds. COMPARE_LIBRARY=on or off draws only one way. (A
+// subject the library has exactly, like "a dinosaur", only shows a model copying it: try
+// something it doesn't have, like "a dinosaur wearing a party hat".)
 
 import Anthropic from '@anthropic-ai/sdk';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -18,6 +23,7 @@ import { join, resolve } from 'node:path';
 import { sketchToSvg } from '../lib/plot';
 import { Artist } from '../server/artist';
 import { claudeChat } from '../server/claude-chat';
+import { DrawingLibrary } from '../server/library';
 import { openAiChat } from '../server/open-brain';
 
 type Provider = 'claude' | 'gemini' | 'openai' | 'groq';
@@ -71,33 +77,41 @@ const slug = (text: string) =>
 const escape = (text: string) =>
   text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
-type Outcome = { provider: Provider; model: string; seconds: number } & (
+type Outcome = { provider: Provider; model: string; label: string; seconds: number } & (
   | { svg: string; strokes: number }
   | { error: string }
 );
 
-async function drawWith(provider: Provider, model: string, subject: string): Promise<Outcome> {
+async function drawWith(
+  provider: Provider,
+  model: string,
+  subject: string,
+  library?: DrawingLibrary
+): Promise<Outcome> {
   const started = Date.now();
   const seconds = () => (Date.now() - started) / 1000;
+  const label = `${model} ${library ? '+ library' : '(no library)'}`;
   const key = process.env[KEYS[provider]];
-  if (!key) return { provider, model, seconds: 0, error: `${KEYS[provider]} is not set` };
+  if (!key) return { provider, model, label, seconds: 0, error: `${KEYS[provider]} is not set` };
   const chat =
     provider === 'claude'
       ? claudeChat(new Anthropic())
       : openAiChat({ url: URLS[provider], apiKey: key, maxWaitSeconds: 75 });
   try {
-    const result = await new Artist(chat, model).draw(subject);
-    if ('error' in result) return { provider, model, seconds: seconds(), error: result.error };
+    const result = await new Artist(chat, model, undefined, library).draw(subject);
+    if ('error' in result)
+      return { provider, model, label, seconds: seconds(), error: result.error };
     return {
       provider,
       model,
+      label,
       seconds: seconds(),
       svg: sketchToSvg(result.sketch),
       strokes: result.sketch.strokes.length,
     };
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    return { provider, model, seconds: seconds(), error: message.slice(0, 300) };
+    return { provider, model, label, seconds: seconds(), error: message.slice(0, 300) };
   }
 }
 
@@ -114,27 +128,36 @@ async function main() {
     );
     process.exit(1);
   }
+  const mode = process.env.COMPARE_LIBRARY ?? 'both';
+  const library = DrawingLibrary.load();
+  const variants = mode === 'on' ? [library] : mode === 'off' ? [undefined] : [library, undefined];
+  const shown = library.match(subject).related.map((e) => e.name);
   console.log(`Drawing ${subject} with ${models.map((m) => m.model).join(', ')}…`);
-  // All at once: each provider gets one request, so rate limits aren't a problem.
+  if (mode !== 'off')
+    console.log(`  Library drawings shown: ${shown.length ? shown.join(', ') : 'none match'}`);
+  // All at once: each provider gets a request or two, so rate limits aren't a problem.
   const outcomes = await Promise.all(
-    models.map(async ({ provider, model }) => {
-      const outcome = await drawWith(provider, model, subject);
-      const status = 'error' in outcome ? `failed: ${outcome.error}` : `${outcome.strokes} strokes`;
-      console.log(`  ${model}: ${status} (${outcome.seconds.toFixed(1)} s)`);
-      return outcome;
-    })
+    models.flatMap(({ provider, model }) =>
+      variants.map(async (lib) => {
+        const outcome = await drawWith(provider, model, subject, lib);
+        const status =
+          'error' in outcome ? `failed: ${outcome.error}` : `${outcome.strokes} strokes`;
+        console.log(`  ${outcome.label}: ${status} (${outcome.seconds.toFixed(1)} s)`);
+        return outcome;
+      })
+    )
   );
 
   const dir = join('drawings', 'compare', slug(subject) || 'drawing');
   mkdirSync(dir, { recursive: true });
   const cards = outcomes.map((o) => {
-    if ('svg' in o) writeFileSync(join(dir, `${slug(o.model)}.svg`), o.svg);
+    if ('svg' in o) writeFileSync(join(dir, `${slug(o.label)}.svg`), o.svg);
     const body =
       'svg' in o
         ? o.svg.replace(/width="[\d.]+" height="[\d.]+"/, 'width="100%" height="100%"')
         : `<p class="error">${escape(o.error)}</p>`;
     const meta = 'svg' in o ? `${o.strokes} strokes · ${o.seconds.toFixed(1)} s` : 'failed';
-    return `<figure><div class="art">${body}</div><figcaption><b>${escape(o.model)}</b><span>${meta}</span></figcaption></figure>`;
+    return `<figure><div class="art">${body}</div><figcaption><b>${escape(o.label)}</b><span>${meta}</span></figcaption></figure>`;
   });
   const page = `<!doctype html><html><head><meta charset="utf-8"><title>${escape(subject)}: model comparison</title>
 <style>
@@ -148,6 +171,7 @@ figcaption{display:flex;justify-content:space-between;gap:8px;font-size:13px;mar
 figcaption span{color:#777}
 .error{color:#b3372f;font-size:13px;padding:8px}
 </style></head><body><h1>“${escape(subject)}”: what each model draws (the robot's pen strokes)</h1>
+${mode !== 'off' ? `<p>Library drawings shown: ${escape(shown.join(', ') || 'none match')}</p>` : ''}
 <div class="grid">${cards.join('\n')}</div></body></html>`;
   const index = join(dir, 'index.html');
   writeFileSync(index, page);

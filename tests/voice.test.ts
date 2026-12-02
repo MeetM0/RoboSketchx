@@ -17,6 +17,7 @@ import { layeredSketch } from '../server/layers';
 import { sketchFromPaths } from '../server/actions';
 import { decodeImage, ImageArtist } from '../server/image-artist';
 import { heardText } from '../server/speech';
+import { DrawingLibrary, stem } from '../server/library';
 import { PNG } from 'pngjs';
 import {
   ChatError,
@@ -170,6 +171,7 @@ test('voice: the server answers typed and spoken turns and serves the files', as
     wakeWord: 'RoboSketch',
     followUpMs: 20000,
     brain: 'claude',
+    library: 'off',
     llm: { url: 'https://llm.test/chat', apiKey: '', model: 'small' },
     artist: { url: 'https://llm.test/chat', apiKey: '', model: 'small' },
     image: null,
@@ -615,4 +617,53 @@ test("voice: OpenAI's own API gets the settings its newer models accept", () => 
   assert.equal(forProvider('https://api.groq.com/openai/v1/chat/completions', request), request);
   assert.equal(defaultStyle('gpt-5'), 'free');
   assert.equal(defaultStyle('openai/gpt-oss-120b'), 'guided');
+});
+
+test('voice: the drawing library finds drawings by what a child asks for', () => {
+  const library = DrawingLibrary.load();
+  assert.ok(library.size > 900, 'our own drawings plus OpenMoji');
+  const names = (subject: string) => {
+    const m = library.match(subject);
+    return { exact: m.exact.map((e) => e.name), related: m.related.map((e) => e.name) };
+  };
+  assert.deepEqual(names('a cute dinosaur').exact, ['dinosaur', 'dinosaur'], 'our own come first');
+  assert.deepEqual(names('Draw me a T-rex!').exact, ['t-rex']);
+  assert.deepEqual(names('a car').exact, ['automobile'], "children's words");
+  assert.deepEqual(names('two puppies').exact, ['dog'], 'plurals and synonyms');
+  const partial = names('a dinosaur wearing a party hat');
+  assert.deepEqual(partial.exact, []);
+  assert.ok(partial.related.includes('dinosaur'));
+  assert.ok(
+    partial.related.some((n) => /hat/.test(n)),
+    'and a hat, not only dinosaurs'
+  );
+  assert.deepEqual(names('my mum'), { exact: [], related: [] });
+  assert.deepEqual(names('a kitchen knife').exact, [], 'nothing that is not for kids');
+  assert.equal(stem('boxes'), 'box');
+  assert.equal(stem('glass'), 'glass');
+});
+
+test('voice: the artist is shown related drawings; exact ones are drawn as they are', async () => {
+  const library = DrawingLibrary.load();
+  const { chat, requests } = fakeChat([{ content: GOOD_SVG }]);
+  const drawing = await new Artist(chat, 'claude-haiku-5-5', undefined, library).draw(
+    'a cat on a skateboard'
+  );
+  assert.ok('sketch' in drawing);
+  assert.ok(drawing.references.includes('skateboard'), drawing.references.join());
+  const ask = String(requests[0].messages.at(-1)!.content);
+  assert.match(ask, /for reference/);
+  assert.equal(ask.match(/<svg/g)?.length, 3, 'three related drawings');
+  assert.match(ask, /Draw: a cat on a skateboard$/);
+
+  const settings = { ...DEFAULT_PLOTTER_SETTINGS };
+  const none = fakeChat([]);
+  const drawer = new Drawer({ artist: new Artist(none.chat, 'x'), settings, library });
+  const stored = drawer.fromLibrary('a dinosaur');
+  assert.ok(stored && 'source' in stored && /own-dinosaur/.test(stored.source));
+  assert.equal(drawer.fromLibrary('a rocket'), null, "OpenMoji's only as examples by default");
+  const all = new Drawer({ artist: new Artist(none.chat, 'x'), settings, library, direct: 'all' });
+  const rocket = await all.design('a rocket');
+  assert.ok('sketch' in rocket && rocket.sketch.strokes.length > 2);
+  assert.equal(none.requests.length, 0, 'no AI needed');
 });

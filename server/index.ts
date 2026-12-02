@@ -11,6 +11,7 @@ import { loadConfig, type ServerConfig } from './config';
 import { Artist } from './artist';
 import { claudeChat } from './claude-chat';
 import { ImageArtist } from './image-artist';
+import { DrawingLibrary } from './library';
 import { ChatError, checkModel, OpenBrain, openAiChat } from './open-brain';
 import { synthesize, transcribe } from './speech';
 import * as store from './store';
@@ -51,6 +52,7 @@ export function drawerFromConfig(
   /** Scripts can wait out a rate limit; a child talking to the robot can't. */
   maxWaitSeconds = 8
 ) {
+  const library = config.library === 'off' ? undefined : DrawingLibrary.load();
   return new Drawer({
     artist: new Artist(
       // A Claude model draws through Anthropic's API; anything else through the open-model API.
@@ -58,10 +60,13 @@ export function drawerFromConfig(
         ? claudeChat(new Anthropic())
         : openAiChat({ ...config.artist, maxWaitSeconds }),
       config.artist.model,
-      config.artist.style
+      config.artist.style,
+      library
     ),
     imageArtist: config.image ? new ImageArtist(config.image) : undefined,
     settings,
+    library,
+    direct: config.library === 'all' ? 'all' : config.library === 'own' ? 'own' : 'none',
   });
 }
 

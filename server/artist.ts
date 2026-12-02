@@ -1,15 +1,18 @@
 import { polylineLength } from '../lib/geometry/polyline';
 import type { Sketch } from '../lib/geometry/types';
 import { hiddenLineSketch, type Layer } from './layers';
+import { entrySvg, type DrawingLibrary, type LibraryEntry } from './library';
 import { ChatError, type ChatClient, type ChatMessage, type ChatRequest } from './open-brain';
 import { svgToLayers } from './svg';
 
 // The artist: designs a new line drawing when a child asks for something that isn't in the
-// gallery, as an ordinary SVG. Strong models get what a one-pen robot can't do and one tip:
-// trace the outer shape first. Smaller open models get guidance and worked examples instead,
-// because left free they draw blobs (artist style "guided"). Our code reads the SVG (svg.ts),
-// hides lines behind filled shapes in front (layers.ts), checks the result, and asks once more
-// if it's poor. The G-code is made from the strokes by the same checked code as everything else.
+// gallery, as an ordinary SVG. With the drawing library (library.ts), it's first shown good
+// drawings of related things to build on. Strong models get what a one-pen robot can't do and
+// one tip: trace the outer shape first. Smaller open models get guidance and worked examples
+// instead, because left free they draw blobs (artist style "guided"). Our code reads the SVG
+// (svg.ts), hides lines behind filled shapes in front (layers.ts), checks the result, and asks
+// once more if it's poor. The G-code is made from the strokes by the same checked code as
+// everything else.
 
 const BASE = `You draw pictures for a children's drawing robot that holds one pen over paper.
 
@@ -25,7 +28,11 @@ What the robot can draw:
 - Later elements are in front: a filled shape (the template fills white) hides the lines behind it. Use fill="none" for lines that shouldn't cover anything.
 - Just the subject, no frame or background, filling most of the box.
 
-Make it a cheerful drawing a child would love to colour in.`;
+Draw it the way picture books for young children do, because that's what children love:
+- Friendly characters: animals and things get a face that looks out at the child, with big eyes and a smile.
+- Big round heads, soft chunky shapes, short stubby legs. Nothing sharp or scary.
+- Exaggerate what makes it itself: a giraffe's long neck, an elephant's big ears and trunk, a dinosaur's spikes.
+- Big, simple areas that are easy to colour in, not tiny fiddly bits.`;
 
 /**
  * For strong models. Left to stack separate filled parts, they often fit them badly (a neck
@@ -113,13 +120,33 @@ export function defaultStyle(model: string): ArtistStyle {
   return /^(claude-|gemini|gpt-(?!oss)|o\d)/i.test(model) ? 'free' : 'guided';
 }
 
-export type ArtistResult = { title: string; sketch: Sketch } | { error: string };
+export type ArtistResult =
+  | {
+      title: string;
+      sketch: Sketch;
+      /** The library drawings it was shown for reference. */
+      references: string[];
+    }
+  | { error: string };
+
+/** The request, with related drawings from the library to build on. */
+export function withReferences(subject: string, references: LibraryEntry[]): string {
+  if (!references.length) return `Draw: ${subject}`;
+  return (
+    'Line drawings of related things, for reference. Use their shapes and proportions where ' +
+    'they help, but draw your own picture of the whole subject, as cute and cheerful as you can.\n\n' +
+    references.map(entrySvg).join('\n\n') +
+    `\n\nDraw: ${subject}`
+  );
+}
 
 export class Artist {
   constructor(
     private chat: ChatClient,
     private model: string,
-    private style: ArtistStyle = defaultStyle(model)
+    private style: ArtistStyle = defaultStyle(model),
+    /** Related drawings to show the model (retrieval); none without it. */
+    private library?: DrawingLibrary
   ) {}
 
   async draw(subject: string): Promise<ArtistResult> {
@@ -132,7 +159,8 @@ export class Artist {
         messages.push({ role: 'assistant', content: svg });
       }
     }
-    messages.push({ role: 'user', content: `Draw: ${subject}` });
+    const references = this.library?.match(subject).related ?? [];
+    messages.push({ role: 'user', content: withReferences(subject, references) });
     let problem = '';
     for (let attempt = 0; attempt < 2; attempt++) {
       const request: ChatRequest = {
@@ -157,7 +185,12 @@ export class Artist {
       const layers = svgToLayers(content);
       problem = layers ? checkDrawing(layers) : 'The reply had no SVG.';
       const sketch = layers && !problem ? hiddenLineSketch(layers) : null;
-      if (sketch) return { title: titleOf(content) || subject, sketch };
+      if (sketch)
+        return {
+          title: titleOf(content) || subject,
+          sketch,
+          references: references.map((r) => r.name),
+        };
       if (!problem) problem = 'The SVG draws nothing.';
       // Show the model its attempt and what's wrong with it, and ask once more.
       messages.push({ role: 'assistant', content: content.slice(0, 12000) || '(empty)' });
