@@ -2,10 +2,10 @@ import { orderStrokes } from '../lib/geometry/polyline';
 import type { Point, Polyline, Sketch } from '../lib/geometry/types';
 import { flattenPath } from '../lib/sources/catalog/svg-path';
 
-// Hidden lines: in a drawing, parts in front hide what's behind them. The artist lists shapes
-// from back to front, so each closed shape erases the earlier lines that fall inside it (the
-// body's outline doesn't show through the helmet). Done here, exactly, instead of trusting the
-// model to draw only the visible parts.
+// Hidden lines: in a drawing, parts in front hide what's behind them. Drawings come back to
+// front (as SVG does), so each filled closed shape erases the earlier lines that fall inside it
+// (the body's outline doesn't show through the helmet). Done here, exactly, instead of trusting
+// the model to draw only the visible parts.
 
 /** Segments are split this finely (box units) so a cut lands close to the edge. */
 const STEP = 0.25;
@@ -17,7 +17,8 @@ const MAX_HIDDEN_SHARE = 0.85;
 /** Pieces shorter than this after cutting are crumbs and are dropped. */
 const MIN_PIECE = 0.6;
 
-type Layer = { strokes: Polyline[]; outline: Polyline | null };
+/** One shape of a drawing: its pen strokes, and whether it covers what's behind it. */
+export type Layer = { strokes: Polyline[]; hides: boolean };
 
 function isClosed(stroke: Polyline): boolean {
   if (stroke.length < 4) return false;
@@ -70,25 +71,37 @@ function cut(stroke: Polyline, polygon: Polyline): Polyline[] {
   return pieces.filter((s) => length(s) >= MIN_PIECE);
 }
 
-/** SVG paths listed back to front → visible pen strokes, cropped to the drawing. */
+/** SVG paths listed back to front; a path that is one closed outline hides what's behind it. */
 export function layeredSketch(paths: string[]): Sketch | null {
-  const layers: Layer[] = paths.map((d) => {
-    const strokes = flattenPath(d, 0.08)
-      .filter((s) => s.length > 1)
-      .map(densify);
-    // A shape hides what's behind it if it is one closed outline (a head, a door, a cloud).
-    const outline = strokes.length === 1 && isClosed(strokes[0]) ? strokes[0] : null;
-    return { strokes, outline };
+  return hiddenLineSketch(
+    paths.map((d) => {
+      const strokes = flattenPath(d, 0.08).filter((s) => s.length > 1);
+      return { strokes, hides: strokes.length === 1 && isClosed(strokes[0]) };
+    })
+  );
+}
+
+/** Shapes listed back to front → the visible pen strokes, cropped to the drawing. */
+export function hiddenLineSketch(shapes: Layer[]): Sketch | null {
+  const layers = shapes.map((l) => {
+    const strokes = l.strokes.filter((s) => s.length > 1).map(densify);
+    // Only closed outlines cover anything (a head, a door, a cloud); an open line can't.
+    return { strokes, outlines: l.hides ? strokes.filter(isClosed) : [] };
   });
   const ink = (strokes: Polyline[]) => strokes.reduce((sum, s) => sum + length(s), 0);
 
   for (let front = 1; front < layers.length; front++) {
-    const outline = layers[front].outline;
-    if (!outline) continue;
+    const outlines = layers[front].outlines;
+    if (!outlines.length) continue;
     const behind = layers.slice(0, front);
-    const before = behind.map((l) => l.strokes.flatMap((s) => cut(s, outline)));
+    const before = behind.map((l) =>
+      l.strokes.flatMap((s) =>
+        outlines.reduce((pieces, o) => pieces.flatMap((p) => cut(p, o)), [s])
+      )
+    );
     const inkBehind = behind.reduce((sum, l) => sum + ink(l.strokes), 0);
     const hidden = inkBehind - before.reduce((sum, strokes) => sum + ink(strokes), 0);
+    // A big filled shape late in the list (a frame, a background) would erase the drawing.
     if (hidden > MAX_HIDDEN_SHARE * inkBehind) continue;
     before.forEach((strokes, i) => (layers[i].strokes = strokes));
   }

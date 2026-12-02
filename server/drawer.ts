@@ -3,10 +3,9 @@ import type { PlotterSettings } from '../lib/plot';
 import { draw, type ActionResult } from './actions';
 import type { Artist } from './artist';
 import type { ImageArtist } from './image-artist';
-import { layeredSketch } from './layers';
 
 // Designs a new drawing from words ("an astronaut") and makes its G-code. Used by the kids'
-// brain (draw_new), by POST /v1/draw, and by `npm run draw`. A text model designs the shapes
+// brain (draw_new), by POST /v1/draw, and by `npm run draw`. A model draws it as SVG
 // (artist.ts); an image model can paint and trace instead when set up (image-artist.ts). Our
 // code always writes the G-code itself, so it is sized to the paper and safety-checked.
 
@@ -25,18 +24,14 @@ export class Drawer {
       if ('sketch' in painted) return { title: subject, sketch: painted.sketch };
       console.warn(`Image artist: ${painted.error} Using the line artist instead.`);
     }
-    let drawing;
     try {
-      drawing = await artist.draw(subject);
+      const drawing = await artist.draw(subject);
+      return 'error' in drawing
+        ? drawing
+        : { title: drawing.title || subject, sketch: drawing.sketch };
     } catch (e) {
       return { error: `The drawing failed: ${e instanceof Error ? e.message : e}` };
     }
-    if ('error' in drawing) return drawing;
-    // Shapes come back to front: parts in front hide the lines behind them.
-    const sketch = layeredSketch(drawing.paths);
-    return sketch
-      ? { title: drawing.title || subject, sketch }
-      : { error: 'The drawing was empty.' };
   }
 
   /** The drawing as checked G-code for the robot (or a plotting script). */

@@ -9,7 +9,8 @@ import { level, readWav, resample, writeWav } from '../server/audio';
 import { Brain, type MessagesClient } from '../server/brain';
 import { calculate, formatNumber } from '../server/calculate';
 import { afterWakeWord } from '../server/wake';
-import { Artist, checkDrawing, parseDrawing } from '../server/artist';
+import { Artist, checkDrawing } from '../server/artist';
+import { parseTransform, svgToLayers } from '../server/svg';
 import { Drawer } from '../server/drawer';
 import { claudeChat } from '../server/claude-chat';
 import { layeredSketch } from '../server/layers';
@@ -341,65 +342,69 @@ test('voice: the open model draws in one call; a bad tool call falls back to wor
 });
 
 const STAR = 'M50 5 L61 39 L97 39 L68 61 L79 95 L50 74 L21 95 L32 61 L3 39 L39 39 Z';
-const GOOD_DRAWING = {
-  title: 'a star with a face',
-  paths: [
-    STAR,
-    'M42 50 A2 2 0 1 0 42 54 A2 2 0 1 0 42 50 Z',
-    'M58 50 A2 2 0 1 0 58 54 A2 2 0 1 0 58 50 Z',
-    'M43 62 Q50 68 57 62',
-    'M30 20 L25 12',
-    'M70 20 L75 12',
-  ],
-};
+/** A drawing as a model would reply: some words, then an SVG with groups and transforms. */
+const GOOD_SVG = `Here you go!
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="white" stroke="black" stroke-width="1">
+  <title>a star with a face</title>
+  <path d="${STAR}"/>
+  <g transform="translate(50 52)">
+    <circle cx="-8" cy="0" r="2"/>
+    <circle cx="8" cy="0" r="2"/>
+    <path d="M-7 10 Q0 16 7 10" fill="none"/>
+  </g>
+  <line x1="30" y1="20" x2="25" y2="12"/>
+  <line x1="70" y1="20" x2="75" y2="12"/>
+  <text x="10" y="10">hi</text>
+</svg>`;
+const TINY_SVG = '<svg viewBox="0 0 100 100"><path d="M1 1 L2 2 M3 3 L4 4 M5 5 L6 6"/></svg>';
 
-test('voice: the artist checks a drawing and asks again when it is poor', async () => {
-  const tiny = ['M1 1 L2 2', 'M3 3 L4 4', 'M5 5 L6 6', 'M7 7 L8 8', 'M9 9 L10 10', 'M2 9 L3 9'];
-  assert.match(checkDrawing(tiny), /too small/);
-  assert.match(checkDrawing(['M10 10 L90 90']), /too few/);
-  assert.equal(checkDrawing(GOOD_DRAWING.paths), '');
-  assert.deepEqual(
-    parseDrawing('Sure!\n```json\n' + JSON.stringify(GOOD_DRAWING) + '\n```'),
-    GOOD_DRAWING
+test('voice: the artist lets the model draw SVG, checks it, and asks again when poor', async () => {
+  assert.match(checkDrawing(svgToLayers(TINY_SVG)!), /too small/);
+  assert.match(
+    checkDrawing(svgToLayers('<svg><line x1="10" y1="10" x2="90" y2="90"/></svg>')!),
+    /too simple/
   );
+  assert.equal(checkDrawing(svgToLayers(GOOD_SVG)!), '');
 
-  const { chat, requests } = fakeChat([
-    { content: JSON.stringify({ title: 'tiny', paths: tiny }) },
-    { content: JSON.stringify(GOOD_DRAWING) },
-  ]);
+  const { chat, requests } = fakeChat([{ content: TINY_SVG }, { content: GOOD_SVG }]);
   const drawing = await new Artist(chat, 'artist-model').draw('a star with a face');
-  assert.deepEqual(drawing, GOOD_DRAWING);
+  assert.ok('sketch' in drawing, 'error' in drawing ? drawing.error : '');
+  assert.equal(drawing.title, 'a star with a face', 'title from <title>');
+  assert.equal(drawing.sketch.strokes.length, 6, 'star, 2 eyes, smile, 2 lines; text skipped');
   assert.equal(requests.length, 2);
   assert.equal(requests[0].model, 'artist-model');
+  assert.equal(requests[0].messages.length, 2, 'just the template and the subject');
+  assert.match(String(requests[0].messages[0].content), /<svg/);
   assert.match(String(requests[1].messages.at(-1)!.content), /too small/, 'told what was wrong');
-  assert.ok(requests[0].messages.length > 4, 'gallery pictures shown as examples');
 });
 
-test('voice: the artist turns named shapes into pen paths', () => {
-  const reply = JSON.stringify({
-    title: 'a face',
-    plan: 'A round head with eyes and a smile.',
-    shapes: [
-      { part: 'head', type: 'circle', cx: 50, cy: 50, r: 40 },
-      { part: 'ear', type: 'ellipse', cx: 12, cy: 50, rx: 4, ry: 8 },
-      { part: 'hat', type: 'rect', x: 30, y: 2, w: 40, h: 10, r: 2 },
-      { part: 'nose', type: 'line', x1: 50, y1: 45, x2: 50, y2: 55 },
-      {
-        part: 'mouth',
-        type: 'polyline',
-        points: [
-          [35, 65],
-          [50, 72],
-          [65, 65],
-        ],
-      },
-      { part: 'smile', type: 'path', d: 'M35 70 Q50 80 65 70' },
-      { part: 'nonsense', type: 'spiral' },
-    ],
-  });
-  const drawing = parseDrawing(reply)!;
-  assert.equal(drawing.paths.length, 6, 'unknown shapes are skipped');
-  assert.equal(checkDrawing(drawing.paths), '');
+test('voice: any SVG the model writes becomes pen strokes in a 100 x 100 box', () => {
+  const layers = svgToLayers(`<svg viewBox="0 0 200 200" fill="white" stroke="black">
+    <defs><circle id="hidden" cx="5" cy="5" r="5"/></defs>
+    <ellipse cx="100" cy="140" rx="60" ry="40"/>
+    <g transform="translate(100 60) scale(2)" style="fill:none">
+      <rect x="-10" y="-5" width="20" height="10" rx="2"/>
+      <polyline points="-5,0 0,3 5,0"/>
+    </g>
+    <circle cx="100" cy="60" r="30" fill="#fff"/>
+    <polygon points="90,20 100,0 110,20" fill="none" stroke="none"/>
+  </svg>`)!;
+  assert.equal(layers.length, 4, 'defs and invisible shapes skipped');
+  assert.deepEqual(
+    layers.map((l) => l.hides),
+    [true, false, false, true],
+    'filled closed shapes hide; fill="none" and lines do not'
+  );
+  const xs = layers[1].strokes[0].map((p) => p.x);
+  assert.ok(
+    Math.abs(Math.min(...xs) - 40) < 0.5 && Math.abs(Math.max(...xs) - 60) < 0.5,
+    'transform and viewBox applied'
+  );
+  const r = parseTransform('rotate(90 10 10)');
+  assert.deepEqual(
+    r.map((v) => Math.round(v)),
+    [0, 1, -1, 0, 20, 0]
+  );
 });
 
 test('voice: the kids brain sends new drawings to the artist', async () => {
@@ -409,7 +414,7 @@ test('voice: the kids brain sends new drawings to the artist', async () => {
       tool_calls: [call('n1', 'draw_new', { subject: 'a star with a face' })],
     },
   ]);
-  const artistChat = fakeChat([{ content: JSON.stringify(GOOD_DRAWING) }]);
+  const artistChat = fakeChat([{ content: GOOD_SVG }]);
   const brain = new OpenBrain(brainChat.chat, {
     model: 'small',
     settings,
@@ -482,7 +487,7 @@ test('voice: the image artist traces a painted colouring page into pen strokes',
 });
 
 test('voice: POST /v1/draw turns words into G-code for a plotting script', async () => {
-  const artistChat = fakeChat([{ content: JSON.stringify(GOOD_DRAWING) }]);
+  const artistChat = fakeChat([{ content: GOOD_SVG }]);
   const drawer = new Drawer({ artist: new Artist(artistChat.chat, 'big'), settings });
   const config = {
     port: 0,
@@ -553,20 +558,17 @@ test('voice: Claude can be the artist through the Messages API', async () => {
           requests.push(structuredClone(body));
           return {
             stop_reason: 'end_turn',
-            content: [
-              { type: 'thinking', thinking: '', signature: 's' },
-              text(JSON.stringify(GOOD_DRAWING)),
-            ],
+            content: [{ type: 'thinking', thinking: '', signature: 's' }, text(GOOD_SVG)],
           } as unknown as Anthropic.Beta.BetaMessage;
         },
       },
     },
   };
   const drawing = await new Artist(claudeChat(client), 'claude-haiku-5-5').draw('a star');
-  assert.deepEqual(drawing, GOOD_DRAWING);
+  assert.ok('sketch' in drawing && drawing.sketch.strokes.length === 6);
   const sent = requests[0];
   assert.equal(sent.model, 'claude-haiku-5-5');
-  assert.match(String(sent.system), /illustrator/);
+  assert.match(String(sent.system), /robot that holds one pen/);
   assert.equal(sent.messages[0].role, 'user');
   assert.equal(sent.fallbacks, undefined, 'Haiku has no server-side fallbacks');
   assert.ok(!('temperature' in sent), 'no sampling settings: current models reject them');
