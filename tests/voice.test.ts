@@ -23,6 +23,7 @@ import {
   forSpeech,
   OpenBrain,
   openAiChat,
+  forProvider,
   retryAfterFromMessage,
   type ChatClient,
   type ChatRequest,
@@ -602,4 +603,16 @@ test('voice: a busy or rate-limited AI is retried once, and its error is reporte
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test("voice: OpenAI's own API gets the settings its newer models accept", () => {
+  const request = { model: 'm', messages: [], temperature: 0.6, max_tokens: 4000 };
+  assert.deepEqual(forProvider('https://api.openai.com/v1/chat/completions', request), {
+    model: 'm',
+    messages: [],
+    max_completion_tokens: 4000,
+  });
+  assert.equal(forProvider('https://api.groq.com/openai/v1/chat/completions', request), request);
+  assert.equal(defaultStyle('gpt-5'), 'free');
+  assert.equal(defaultStyle('openai/gpt-oss-120b'), 'guided');
 });

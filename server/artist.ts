@@ -99,9 +99,10 @@ const EXAMPLES: [string, string][] = [
 /** "free": the model draws however it likes. "guided": rules and examples, for weaker models. */
 export type ArtistStyle = 'free' | 'guided';
 
-/** Strong models (Claude, Gemini) draw best left free; smaller open models need guidance. */
+/** Strong models (Claude, Gemini, OpenAI's GPT) draw best left free; open models need guidance. */
 export function defaultStyle(model: string): ArtistStyle {
-  return /^(claude-|gemini)/i.test(model) ? 'free' : 'guided';
+  // OpenAI's own GPT models count as strong; its open gpt-oss models don't.
+  return /^(claude-|gemini|gpt-(?!oss)|o\d)/i.test(model) ? 'free' : 'guided';
 }
 
 export type ArtistResult = { title: string; sketch: Sketch } | { error: string };

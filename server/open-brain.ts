@@ -92,7 +92,7 @@ export function openAiChat({
           'Content-Type': 'application/json',
           ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
         },
-        body: JSON.stringify(request),
+        body: JSON.stringify(forProvider(url, request)),
       });
     let res = await send();
     // A response body can be read only once: keep the error text once it has been read.
@@ -119,7 +119,7 @@ export function openAiChat({
       } catch {}
       const hint =
         res.status === 404
-          ? ` Check LLM_MODEL ("${request.model}") is a model the provider lists, and LLM_URL (${url}).`
+          ? ` Check the model name ("${request.model}") is one ${new URL(url).hostname} lists.`
           : res.status === 401
             ? ' Check the API key (LLM_API_KEY or GROQ_API_KEY).'
             : '';
@@ -330,4 +330,15 @@ function describe(actions: RobotAction[]): string {
 export function retryAfterFromMessage(body: string): number {
   const match = /try again in (?:(\d+)m)?([\d.]+)s/i.exec(body);
   return match ? Number(match[1] ?? 0) * 60 + Number(match[2]) : 0;
+}
+
+/**
+ * OpenAI's own API (newer models) takes max_completion_tokens instead of max_tokens and rejects
+ * a custom temperature; other OpenAI-style hosts take the request as it is.
+ */
+export function forProvider(url: string, request: ChatRequest): Record<string, unknown> {
+  if (!/^https:\/\/api\.openai\.com\//.test(url)) return request;
+  const { max_tokens, temperature, ...rest } = request;
+  void temperature;
+  return { ...rest, max_completion_tokens: max_tokens };
 }

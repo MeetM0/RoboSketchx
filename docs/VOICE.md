@@ -201,6 +201,18 @@ writes the G-code. Models aren't asked for G-code directly: it is 5–10 times l
 picture, so slower and dearer, with more mistakes (points off the paper, missing pen lifts), and
 the drawing is no better. How good the drawing is depends on the model, not the format.
 
+### Comparing models
+
+```sh
+npm run compare -- "a dinosaur"
+```
+
+Draws the subject with every model you have a key for, at once (Claude Haiku, Sonnet and Opus
+5.5; Gemini Flash-Lite and Flash; gpt-oss-120b on Groq; OpenAI models listed in
+`OPENAI_MODELS`), and writes `drawings/compare/<subject>/index.html` showing the robot's strokes
+side by side. `COMPARE_MODELS=claude:claude-opus-5-5,gemini:gemini-3.5-flash,openai:<model>`
+picks the lineup.
+
 ### The wake word
 
 Spoken turns must start with **"RoboSketch"** ("RoboSketch, draw a cat", "Hey RoboSketch, what

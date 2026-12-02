@@ -18,7 +18,8 @@
     "export-catalog": "node -r sucrase/register ./scripts/export-catalog.ts",
     "test": "node -r sucrase/register --test --test-reporter=spec \"tests/**/*.test.ts\"",
     "voice-server": "node --env-file-if-exists=.env -r sucrase/register ./server/index.ts",
-    "draw": "node --env-file-if-exists=.env -r sucrase/register ./scripts/draw.ts"
+    "draw": "node --env-file-if-exists=.env -r sucrase/register ./scripts/draw.ts",
+    "compare": "node --env-file-if-exists=.env -r sucrase/register ./scripts/compare.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.10.0",
