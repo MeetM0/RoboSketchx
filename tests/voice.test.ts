@@ -21,6 +21,7 @@ import {
   ChatError,
   forSpeech,
   OpenBrain,
+  openAiChat,
   retryAfterFromMessage,
   type ChatClient,
   type ChatRequest,
@@ -569,4 +570,26 @@ test('voice: Claude can be the artist through the Messages API', async () => {
   assert.equal(sent.messages[0].role, 'user');
   assert.equal(sent.fallbacks, undefined, 'Haiku has no server-side fallbacks');
   assert.ok(!('temperature' in sent), 'no sampling settings: current models reject them');
+});
+
+test('voice: a busy or rate-limited AI is retried once, and its error is reported', async () => {
+  const realFetch = globalThis.fetch;
+  const replies = [
+    new Response('{"error":{"message":"high demand"}}', {
+      status: 503,
+      headers: { 'retry-after': '0.01' },
+    }),
+    Response.json({ choices: [{ message: { content: 'ok' } }] }),
+    new Response('{"error":{"message":"Please try again in 30.5s."}}', { status: 429 }),
+  ];
+  globalThis.fetch = (async () => replies.shift()!) as typeof fetch;
+  try {
+    const chat = openAiChat({ url: 'https://llm.test/v1/chat/completions', apiKey: 'k' });
+    const request = { model: 'm', messages: [], temperature: 0, max_tokens: 1 };
+    assert.equal((await chat(request)).choices[0].message.content, 'ok', 'retried after 503');
+    // 30 s is longer than the 8 s a voice turn may wait: the provider's message comes back.
+    await assert.rejects(chat(request), /429: Please try again in 30\.5s/);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

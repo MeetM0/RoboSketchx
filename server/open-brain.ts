@@ -95,19 +95,24 @@ export function openAiChat({
         body: JSON.stringify(request),
       });
     let res = await send();
-    // Rate limited (free tiers allow only so many tokens a minute): wait as asked, once.
-    if (res.status === 429) {
-      const asked =
-        Number(res.headers.get('retry-after')) || retryAfterFromMessage(await res.text());
-      const wait = asked || 2;
+    // A response body can be read only once: keep the error text once it has been read.
+    let errorBody: string | null = null;
+    // Rate limited (free tiers allow only so many tokens a minute) or briefly overloaded
+    // (503, "high demand"): wait as asked, once.
+    if (res.status === 429 || res.status === 503) {
+      errorBody = await res.text();
+      const asked = Number(res.headers.get('retry-after')) || retryAfterFromMessage(errorBody);
+      const wait = asked || (res.status === 503 ? 3 : 2);
       if (wait <= maxWaitSeconds) {
-        console.warn(`Rate limited: waiting ${Math.ceil(wait)} s and trying again.`);
+        const why = res.status === 503 ? 'The AI is busy' : 'Rate limited';
+        console.warn(`${why}: waiting ${Math.ceil(wait)} s and trying again.`);
         await new Promise((r) => setTimeout(r, Math.ceil(wait * 1000)));
         res = await send();
+        errorBody = null;
       }
     }
     if (!res.ok) {
-      const body = await res.text();
+      const body = errorBody ?? (await res.text());
       let detail = body.slice(0, 300);
       try {
         detail = (JSON.parse(body) as { error?: { message?: string } }).error?.message ?? detail;
