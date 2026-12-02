@@ -1,5 +1,4 @@
 import { polylineLength } from '../lib/geometry/polyline';
-import { CATALOG } from '../lib/sources/catalog';
 import { flattenPath } from '../lib/sources/catalog/svg-path';
 import { ChatError, type ChatClient, type ChatMessage, type ChatRequest } from './open-brain';
 
@@ -27,6 +26,8 @@ Reply with JSON only, keys in this order:
 - {"part": "tail", "type": "path", "d": "M70 60 Q85 55 82 40"}   (SVG path: M L Q C A Z, for curves)
 
 Rules:
+- Pick the view that shows the subject best: most animals and vehicles from the SIDE, where their shape is clearest (a dinosaur's long neck and tail and big back legs, a horse's legs, a car's wheels); people, robots and faces from the front.
+- Draw what makes this subject itself, not a generic body: its real silhouette, as one closed path with Q or C curves when it isn't a simple circle (like the whale's body). Don't build every animal from a round head on a round body.
 - The whole subject spans about 80 units of the box, centred.
 - 12 to 35 shapes: the main outlines, then the details that make it recognisable and fun (faces, windows, patterns, accessories, hands, boots).
 - Parts must connect: a head sits on or overlaps the body, arms and legs start inside the body and overlap it a little, nothing floats.
@@ -110,6 +111,36 @@ const SNOWMAN = {
   ],
 };
 
+/** A second example: an animal from the side, its real silhouette drawn as one curved outline. */
+const WHALE = {
+  title: 'a whale',
+  plan: "Side view, facing left. The whale's long rounded body is one big curved outline from the nose on the left to the tail on the right, where the flukes rise up. A flipper sits in front of the belly. An eye and a smile near the front, a groove along the belly, a water spout from the blowhole on top, and waves below.",
+  shapes: [
+    {
+      part: 'body and tail',
+      type: 'path',
+      d: 'M6 54 C6 34 28 24 50 26 C66 27 76 34 82 42 L88 38 Q92 30 98 26 Q97 38 92 45 Q97 50 99 58 Q92 56 87 51 L82 52 C78 64 60 72 40 72 C20 72 6 66 6 54 Z',
+    },
+    { part: 'belly groove', type: 'path', d: 'M14 62 Q38 71 66 62' },
+    { part: 'flipper', type: 'path', d: 'M38 60 Q42 75 53 74 Q51 65 45 58 Z' },
+    { part: 'eye', type: 'circle', cx: 22, cy: 46, r: 2 },
+    { part: 'eye shine', type: 'circle', cx: 22.7, cy: 45.3, r: 0.6 },
+    { part: 'smile', type: 'path', d: 'M8 55 Q16 60 27 56' },
+    { part: 'blowhole', type: 'line', x1: 30, y1: 28.5, x2: 34, y2: 28 },
+    { part: 'spout left', type: 'path', d: 'M31 26 Q28 17 21 13' },
+    { part: 'spout middle', type: 'path', d: 'M32 26 Q32 15 31 8' },
+    { part: 'spout right', type: 'path', d: 'M33 26 Q36 16 43 12' },
+    { part: 'drop', type: 'circle', cx: 19, cy: 10, r: 1.2 },
+    { part: 'drop', type: 'circle', cx: 45, cy: 9, r: 1.2 },
+    {
+      part: 'waves',
+      type: 'path',
+      d: 'M2 84 Q10 79 18 84 Q26 89 34 84 Q42 79 50 84 Q58 89 66 84 Q74 79 82 84 Q90 89 98 84',
+    },
+    { part: 'small wave', type: 'path', d: 'M20 92 Q28 88 36 92 Q44 96 52 92' },
+  ],
+};
+
 export type ArtistResult = { title: string; paths: string[] } | { error: string };
 
 export class Artist {
@@ -122,18 +153,8 @@ export class Artist {
     const messages: ChatMessage[] = [{ role: 'system', content: SYSTEM }];
     messages.push({ role: 'user', content: `Draw: ${SNOWMAN.title}` });
     messages.push({ role: 'assistant', content: JSON.stringify(SNOWMAN) });
-    const owl = CATALOG.find((p) => p.id === 'owl');
-    if (owl) {
-      messages.push({ role: 'user', content: 'Draw: an owl' });
-      messages.push({
-        role: 'assistant',
-        content: JSON.stringify({
-          title: 'an owl',
-          plan: 'A round owl body with two big eyes, ear tufts, a beak, wings and feet on a branch.',
-          shapes: owl.paths.map((d) => ({ part: 'outline', type: 'path', d })),
-        }),
-      });
-    }
+    messages.push({ role: 'user', content: `Draw: ${WHALE.title}` });
+    messages.push({ role: 'assistant', content: JSON.stringify(WHALE) });
     messages.push({ role: 'user', content: `Draw: ${subject}` });
 
     let problem = '';
@@ -142,7 +163,7 @@ export class Artist {
         model: this.model,
         messages,
         temperature: attempt === 0 ? 0.6 : 0.4,
-        max_tokens: 4000,
+        max_tokens: 3000,
         response_format: { type: 'json_object' },
         // Reasoning models plan better with more thought (Groq's gpt-oss takes this setting).
         ...(/gpt-oss/i.test(this.model) ? { reasoning_effort: 'medium' as const } : {}),

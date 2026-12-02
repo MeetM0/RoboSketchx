@@ -20,7 +20,7 @@ async function main() {
     process.exit(1);
   }
   const config = loadConfig({ needsToken: false });
-  const drawer = drawerFromConfig(config, DEFAULT_PLOTTER_SETTINGS);
+  const drawer = drawerFromConfig(config, DEFAULT_PLOTTER_SETTINGS, 75);
   console.log(
     `Designing ${subject} with ${config.image ? config.image.model : config.artist.model}…`
   );

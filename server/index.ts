@@ -44,9 +44,14 @@ export type TurnResponse = {
 const WAKE_REPLY = 'Yes?';
 
 /** The drawing designer the settings describe (line artist, plus the image artist if set up). */
-export function drawerFromConfig(config: ServerConfig, settings: PlotterSettings) {
+export function drawerFromConfig(
+  config: ServerConfig,
+  settings: PlotterSettings,
+  /** Scripts can wait out a rate limit; a child talking to the robot can't. */
+  maxWaitSeconds = 8
+) {
   return new Drawer({
-    artist: new Artist(openAiChat(config.artist), config.artist.model),
+    artist: new Artist(openAiChat({ ...config.artist, maxWaitSeconds }), config.artist.model),
     imageArtist: config.image ? new ImageArtist(config.image) : undefined,
     settings,
   });

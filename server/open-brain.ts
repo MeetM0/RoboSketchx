@@ -74,7 +74,16 @@ export class ChatError extends Error {
 }
 
 /** A ChatClient for any OpenAI-compatible endpoint (Groq, Ollama, LM Studio, vLLM ...). */
-export function openAiChat({ url, apiKey }: { url: string; apiKey: string }): ChatClient {
+export function openAiChat({
+  url,
+  apiKey,
+  maxWaitSeconds = 8,
+}: {
+  url: string;
+  apiKey: string;
+  /** How long a rate-limited request may wait to try again (short for voice, long for scripts). */
+  maxWaitSeconds?: number;
+}): ChatClient {
   return async (request) => {
     const send = () =>
       fetch(url, {
@@ -88,9 +97,14 @@ export function openAiChat({ url, apiKey }: { url: string; apiKey: string }): Ch
     let res = await send();
     // Rate limited (free tiers allow only so many tokens a minute): wait as asked, once.
     if (res.status === 429) {
-      const wait = Math.min(8, Number(res.headers.get('retry-after')) || 2);
-      await new Promise((r) => setTimeout(r, wait * 1000));
-      res = await send();
+      const asked =
+        Number(res.headers.get('retry-after')) || retryAfterFromMessage(await res.text());
+      const wait = asked || 2;
+      if (wait <= maxWaitSeconds) {
+        console.warn(`Rate limited: waiting ${Math.ceil(wait)} s and trying again.`);
+        await new Promise((r) => setTimeout(r, Math.ceil(wait * 1000)));
+        res = await send();
+      }
     }
     if (!res.ok) {
       const body = await res.text();
@@ -305,4 +319,10 @@ function describe(actions: RobotAction[]): string {
   if (action.type === 'stop') return 'Okay, stopping.';
   if (action.title.startsWith('"')) return `Writing ${action.title} now!`;
   return `Here comes your ${action.title.replace(/^(a|an|the) /i, '').toLowerCase()}!`;
+}
+
+/** Groq says how long to wait in words: "Please try again in 30.735s." (also "1m2.5s"). */
+export function retryAfterFromMessage(body: string): number {
+  const match = /try again in (?:(\d+)m)?([\d.]+)s/i.exec(body);
+  return match ? Number(match[1] ?? 0) * 60 + Number(match[2]) : 0;
 }

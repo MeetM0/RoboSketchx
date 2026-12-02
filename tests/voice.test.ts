@@ -20,6 +20,7 @@ import {
   ChatError,
   forSpeech,
   OpenBrain,
+  retryAfterFromMessage,
   type ChatClient,
   type ChatRequest,
   type ChatResponse,
@@ -533,4 +534,10 @@ test('voice: parts in front hide the lines behind them', () => {
     Math.round(ink(layeredSketch([body, head, frame])!)),
     Math.round(ink(layeredSketch([body, head])!) + 400)
   );
+});
+
+test('voice: a rate limit says how long to wait', () => {
+  assert.equal(retryAfterFromMessage('Please try again in 30.735s. Need more tokens?'), 30.735);
+  assert.equal(retryAfterFromMessage('Please try again in 1m2.5s.'), 62.5);
+  assert.equal(retryAfterFromMessage('nothing here'), 0);
 });
