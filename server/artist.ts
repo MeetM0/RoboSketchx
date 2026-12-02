@@ -5,13 +5,13 @@ import { ChatError, type ChatClient, type ChatMessage, type ChatRequest } from '
 import { svgToLayers } from './svg';
 
 // The artist: designs a new line drawing when a child asks for something that isn't in the
-// gallery, as an ordinary SVG. Strong models draw it however they like: we only tell them what
-// a one-pen robot can't do. Smaller open models get guidance and worked examples as well,
-// because left free they draw blobs (artist style "guided"). Our code reads the SVG (svg.ts), hides lines behind filled shapes in
-// front (layers.ts), checks the result, and asks once more if it's poor. The G-code is made
-// from the strokes by the same checked code as everything else.
+// gallery, as an ordinary SVG. Strong models get what a one-pen robot can't do and one tip:
+// trace the outer shape first. Smaller open models get guidance and worked examples instead,
+// because left free they draw blobs (artist style "guided"). Our code reads the SVG (svg.ts),
+// hides lines behind filled shapes in front (layers.ts), checks the result, and asks once more
+// if it's poor. The G-code is made from the strokes by the same checked code as everything else.
 
-const FREE = `You draw pictures for a children's drawing robot that holds one pen over paper.
+const BASE = `You draw pictures for a children's drawing robot that holds one pen over paper.
 
 Reply with one SVG and nothing else, starting from this template:
 
@@ -28,10 +28,18 @@ What the robot can draw:
 Make it a cheerful drawing a child would love to colour in.`;
 
 /**
+ * For strong models. Left to stack separate filled parts, they often fit them badly (a neck
+ * poking through the body); tracing the outer shape first gives cleaner, recognisable drawings.
+ */
+const FREE = `${BASE}
+
+How to draw it: first trace each main object's whole outer shape as one closed outline, like tracing its shadow (for an animal: body, head, legs, tail, spikes and ears all in one path). Then add the details inside it (eyes, smile, spots, folds) with fill="none". Use separate filled shapes only for objects that really sit in front of others.`;
+
+/**
  * For smaller open models, which draw poorly when left to themselves (blobs and loose parts):
  * the same template plus how to draw well, and two worked examples.
  */
-const GUIDED = `${FREE}
+const GUIDED = `${BASE}
 
 How to draw well:
 - First, in an SVG comment, plan like an artist in 2 to 5 sentences: the parts, their sizes, and where each sits relative to the others (on top, inside, touching, behind).
