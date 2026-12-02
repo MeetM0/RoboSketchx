@@ -151,7 +151,7 @@ curl -s http://localhost:8787/v1/turn -H "Authorization: Bearer $ROBOT_TOKEN" -H
 | `LLM_URL` | Groq's `/openai/v1/chat/completions` | Any OpenAI-compatible chat endpoint (Ollama, LM Studio, vLLM ...) |
 | `LLM_MODEL` | `llama-3.1-8b-instant` | Must support tool calling. Providers retire models often: if it's gone, the server lists the ones you can use when it starts |
 | `LLM_API_KEY` | `GROQ_API_KEY` | Not needed for Ollama |
-| `ARTIST_MODEL` | `claude-haiku-5-5` if `ANTHROPIC_API_KEY` is set, else `LLM_MODEL` | Designs new drawings; a bigger model draws better (used only for drawings). A `claude-…` model (e.g. `claude-haiku-5-5`, about $0.002 a drawing) uses Anthropic's API and needs `ANTHROPIC_API_KEY` |
+| `ARTIST_MODEL` | `claude-haiku-5-5` if `ANTHROPIC_API_KEY` is set; else `openai/gpt-oss-120b` on Groq; else `LLM_MODEL` | Designs new drawings; a bigger model draws better (used only for drawings). A `claude-…` model (e.g. `claude-haiku-5-5`, about $0.002 a drawing) uses Anthropic's API and needs `ANTHROPIC_API_KEY` |
 | `IMAGE_API_KEY` | (unset) | Turns on the image artist: an image AI paints a colouring page, RoboSketch traces it. The best drawings; a small cost per new drawing |
 | `IMAGE_URL` | OpenAI's `/v1/images/generations` | Any OpenAI-style image endpoint, e.g. Together AI |
 | `IMAGE_MODEL` | `gpt-image-1-mini` | e.g. `black-forest-labs/FLUX.1-schnell` on Together AI |

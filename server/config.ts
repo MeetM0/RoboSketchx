@@ -81,13 +81,16 @@ export function loadConfig({ needsToken = true } = {}): ServerConfig {
         process.env.LLM_URL ??
         'https://api.groq.com/openai/v1/chat/completions',
       apiKey: process.env.ARTIST_API_KEY ?? process.env.LLM_API_KEY ?? groqKey,
-      // With an Anthropic key, Claude Haiku 5.5 draws (about $0.002 a drawing); small open
-      // models draw poorly. Chat stays on the open model either way.
+      // With an Anthropic key, Claude Haiku 5.5 draws (about $0.002 a drawing); without one,
+      // Groq's gpt-oss-120b (free). Small chat models draw poorly. Chat is unaffected.
       model:
         process.env.ARTIST_MODEL ??
         (process.env.ANTHROPIC_API_KEY
           ? 'claude-haiku-5-5'
-          : (process.env.LLM_MODEL ?? 'llama-3.1-8b-instant')),
+          : // Free: on Groq, its biggest open model draws far better than small chat models.
+            !process.env.ARTIST_URL && !process.env.LLM_URL
+            ? 'openai/gpt-oss-120b'
+            : (process.env.LLM_MODEL ?? 'llama-3.1-8b-instant')),
     },
     claudeModel: process.env.CLAUDE_MODEL ?? 'claude-opus-5-5',
     claudeEffort: (process.env.CLAUDE_EFFORT as ServerConfig['claudeEffort']) ?? 'low',
