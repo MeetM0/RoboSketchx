@@ -1,15 +1,8 @@
 import type { PlotterSettings } from '../lib/plot';
 import { CATALOG } from '../lib/sources/catalog';
-import {
-  CALCULATE_TOOL,
-  draw,
-  runAction,
-  TOOLS,
-  type ActionResult,
-  type RobotAction,
-} from './actions';
+import { CALCULATE_TOOL, runAction, TOOLS, type ActionResult, type RobotAction } from './actions';
 import { Artist } from './artist';
-import type { ImageArtist } from './image-artist';
+import { Drawer } from './drawer';
 import type { Thinker, TurnResult } from './brain';
 
 // The low-cost brain: a small open-source model (Llama, Qwen, Gemma ...) behind any
@@ -163,37 +156,25 @@ export class OpenBrain implements Thinker {
     private options: {
       model: string;
       settings: PlotterSettings;
-      artist?: Artist;
-      /** Paints and traces new drawings (best quality); the SVG artist is the fallback. */
-      imageArtist?: ImageArtist;
+      /** Designs new drawings; by default the line artist on this chat model. */
+      drawer?: Drawer;
     }
   ) {
-    this.artist = options.artist ?? new Artist(chat, options.model);
+    this.drawer =
+      options.drawer ??
+      new Drawer({ artist: new Artist(chat, options.model), settings: options.settings });
   }
 
-  private artist: Artist;
+  private drawer: Drawer;
 
   /** Runs one tool call; new drawings go through the artist first. */
   private async run(name: string, input: unknown): Promise<ActionResult> {
     if (name !== 'draw_new') return runAction(name, input, this.options.settings);
     const subject = String((input as { subject?: unknown })?.subject ?? '').trim();
     if (!subject) return { summary: 'Say what to draw.', isError: true };
-    if (this.options.imageArtist) {
-      const painted = await this.options.imageArtist.draw(subject, this.options.settings);
-      if ('sketch' in painted) return draw(subject, painted.sketch, this.options.settings);
-      console.warn(`Image artist: ${painted.error} Using the line artist instead.`);
-    }
-    let drawing;
-    try {
-      drawing = await this.artist.draw(subject);
-    } catch (e) {
-      return {
-        summary: `The drawing failed: ${e instanceof Error ? e.message : e}`,
-        isError: true,
-      };
-    }
-    if ('error' in drawing) return { summary: drawing.error, isError: true };
-    return runAction('draw_sketch', drawing, this.options.settings);
+    const { sketch, ...result } = await this.drawer.gcode(subject);
+    void sketch;
+    return result;
   }
 
   async turn(robotId: string, heard: string): Promise<TurnResult> {

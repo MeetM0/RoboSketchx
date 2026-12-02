@@ -45,3 +45,6 @@ app-example
 
 # Robot firmware secrets (copy config.example.h)
 firmware/robosketch-voice/config.h
+
+# Drawings made with npm run draw
+drawings/

@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
-import { DEFAULT_PLOTTER_SETTINGS, penUpLine } from '../lib/plot';
+import { DEFAULT_PLOTTER_SETTINGS, penUpLine, type PlotterSettings } from '../lib/plot';
+import { Drawer } from './drawer';
 import { readWav, level } from './audio';
 import { Brain, type Thinker, type TurnResult } from './brain';
 import { loadConfig, type ServerConfig } from './config';
@@ -42,7 +43,17 @@ export type TurnResponse = {
 /** Said alone after the wake word ("RoboSketch?"): the robot answers and listens. */
 const WAKE_REPLY = 'Yes?';
 
-export function createApp(config: ServerConfig, brain: Thinker) {
+/** The drawing designer the settings describe (line artist, plus the image artist if set up). */
+export function drawerFromConfig(config: ServerConfig, settings: PlotterSettings) {
+  return new Drawer({
+    artist: new Artist(openAiChat(config.artist), config.artist.model),
+    imageArtist: config.image ? new ImageArtist(config.image) : undefined,
+    settings,
+  });
+}
+
+/** `drawer` serves POST /v1/draw (words in, G-code out); without it that route is off. */
+export function createApp(config: ServerConfig, brain: Thinker, drawer?: Drawer) {
   /** Until when each robot is in a conversation and needs no wake word (follow-up mode). */
   const awakeUntil = new Map<string, number>();
 
@@ -147,6 +158,31 @@ export function createApp(config: ServerConfig, brain: Thinker) {
       const text = body ? String(JSON.parse(new TextDecoder().decode(body)).text ?? '') : '';
       return send(res, 200, await answer(robotId, text.trim(), false));
     }
+    if (req.method === 'POST' && url.pathname === '/v1/draw') {
+      // Words in, G-code out: for plotting scripts. {"subject": "an astronaut"}
+      if (!drawer) return send(res, 501, { error: 'Drawing is not set up on this server.' });
+      const body = await readBody(req, 16 * 1024);
+      const subject = body
+        ? String(JSON.parse(new TextDecoder().decode(body)).subject ?? '').trim()
+        : '';
+      if (!subject || subject.length > 200) {
+        return send(res, 400, {
+          error: 'Send {"subject": "what to draw"} (under 200 characters).',
+        });
+      }
+      const result = await drawer.gcode(subject);
+      if (!result.action || result.action.type !== 'draw') {
+        return send(res, 422, { error: result.summary });
+      }
+      const gcode = Buffer.from(result.action.gcode);
+      res.writeHead(200, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Length': gcode.length,
+        'X-Drawing-Title': encodeURIComponent(result.action.title),
+        'X-Strokes': String(result.action.strokes),
+      });
+      return res.end(gcode);
+    }
     send(res, 404, { error: 'Not found.' });
   }
 
@@ -195,6 +231,7 @@ function readBody(req: IncomingMessage, limit: number): Promise<Uint8Array | nul
 if (require.main === module) {
   const config = loadConfig();
   const settings = DEFAULT_PLOTTER_SETTINGS;
+  const drawer = drawerFromConfig(config, settings);
   const brain =
     config.brain === 'claude'
       ? new Brain(new Anthropic(), {
@@ -205,8 +242,7 @@ if (require.main === module) {
       : new OpenBrain(openAiChat(config.llm), {
           model: config.llm.model,
           settings,
-          artist: new Artist(openAiChat(config.artist), config.artist.model),
-          imageArtist: config.image ? new ImageArtist(config.image) : undefined,
+          drawer,
         });
   const model =
     config.brain === 'claude'
@@ -214,7 +250,7 @@ if (require.main === module) {
       : config.artist.model === config.llm.model
         ? config.llm.model
         : `${config.llm.model}, artist ${config.artist.model}`;
-  createApp(config, brain).listen(config.port, () => {
+  createApp(config, brain, drawer).listen(config.port, () => {
     const voice = config.tts.engine === 'say' ? `Mac voice ${config.tts.voice}` : config.tts.model;
     console.log(`RoboSketch voice server on port ${config.port} (${model}, ${voice})`);
     console.log(

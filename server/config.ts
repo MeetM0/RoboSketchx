@@ -44,7 +44,8 @@ export type ServerConfig = {
   tts: { engine: 'api' | 'say'; url: string; apiKey: string; model: string; voice: string };
 };
 
-export function loadConfig(): ServerConfig {
+/** `needsToken: false` for tools that don't serve robots (npm run draw). */
+export function loadConfig({ needsToken = true } = {}): ServerConfig {
   const groqKey = process.env.GROQ_API_KEY ?? '';
   const ttsKey = process.env.TTS_API_KEY ?? process.env.OPENAI_API_KEY ?? '';
   // With no speech key on a Mac, use the Mac's own voice.
@@ -56,7 +57,7 @@ export function loadConfig(): ServerConfig {
         : 'api';
   return {
     port: Number(process.env.PORT ?? 8787),
-    robotToken: required('ROBOT_TOKEN'),
+    robotToken: needsToken ? required('ROBOT_TOKEN') : (process.env.ROBOT_TOKEN ?? ''),
     wakeWord: process.env.WAKE_WORD === 'off' ? '' : (process.env.WAKE_WORD ?? 'RoboSketch'),
     followUpMs: Number(process.env.FOLLOW_UP_SECONDS ?? 20) * 1000,
     brain: process.env.BRAIN === 'claude' ? 'claude' : 'open',

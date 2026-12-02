@@ -178,6 +178,26 @@ detector and server calls as the firmware, and draws each drawing on paper on sc
 moves dotted. Enter the robot token under **Settings**, click **Start listening**, and say
 "RoboSketch, draw a cat". You can also type, without the wake word.
 
+### Words in, G-code out (for plotting scripts)
+
+From the command line, using the same `.env` settings:
+
+```sh
+npm run draw -- "an astronaut"
+```
+
+It writes `drawings/an-astronaut.gcode` (A4, 10 mm margin, safety-checked) and an `.svg`
+preview. Or from a running server, for a script on another machine:
+
+```sh
+curl -s http://localhost:8787/v1/draw -H "Authorization: Bearer $ROBOT_TOKEN" -d '{"subject":"an astronaut"}' -o astronaut.gcode
+```
+
+A text model designs the drawing as shapes (lines and curves in a 100 × 100 box); our code
+writes the G-code. Models aren't asked for G-code directly: it is 5–10 times longer for the same
+picture, so slower and dearer, with more mistakes (points off the paper, missing pen lifts), and
+the drawing is no better. How good the drawing is depends on the model, not the format.
+
 ### The wake word
 
 Spoken turns must start with **"RoboSketch"** ("RoboSketch, draw a cat", "Hey RoboSketch, what

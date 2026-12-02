@@ -10,6 +10,7 @@ import { Brain, type MessagesClient } from '../server/brain';
 import { calculate, formatNumber } from '../server/calculate';
 import { afterWakeWord } from '../server/wake';
 import { Artist, checkDrawing, parseDrawing } from '../server/artist';
+import { Drawer } from '../server/drawer';
 import { decodeImage, ImageArtist } from '../server/image-artist';
 import { heardText } from '../server/speech';
 import { PNG } from 'pngjs';
@@ -377,7 +378,7 @@ test('voice: the kids brain sends new drawings to the artist', async () => {
   const brain = new OpenBrain(brainChat.chat, {
     model: 'small',
     settings,
-    artist: new Artist(artistChat.chat, 'big'),
+    drawer: new Drawer({ artist: new Artist(artistChat.chat, 'big'), settings }),
   });
   const result = await brain.turn('k3', 'draw a star with a face');
   assert.equal(result.reply, 'Ooh, a star!');
@@ -442,5 +443,40 @@ test('voice: the image artist traces a painted colouring page into pen strokes',
     assert.ok(result.sketch.strokes.length >= 4);
   } finally {
     globalThis.fetch = realFetch;
+  }
+});
+
+test('voice: POST /v1/draw turns words into G-code for a plotting script', async () => {
+  const artistChat = fakeChat([{ content: JSON.stringify(GOOD_DRAWING) }]);
+  const drawer = new Drawer({ artist: new Artist(artistChat.chat, 'big'), settings });
+  const config = {
+    port: 0,
+    robotToken: 'secret',
+    wakeWord: 'RoboSketch',
+    followUpMs: 20000,
+    brain: 'open',
+    llm: { url: '', apiKey: '', model: '' },
+    artist: { url: '', apiKey: '', model: '' },
+    image: null,
+    claudeModel: '',
+    claudeEffort: 'low',
+    stt: { url: '', apiKey: '', model: '' },
+    tts: { engine: 'api', url: '', apiKey: '', model: '', voice: '' },
+  } as const;
+  const brain = { turn: async () => ({ reply: '', actions: [] }) };
+  const server = createApp(config as never, brain, drawer);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const res = await fetch(`${base}/v1/draw`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer secret' },
+      body: JSON.stringify({ subject: 'a star with a face' }),
+    });
+    assert.equal(res.status, 200);
+    assert.match(await res.text(), /^; RoboSketch[\s\S]*G1 Z0\.00/);
+    assert.equal(res.headers.get('x-strokes'), '4');
+  } finally {
+    server.close();
   }
 });
