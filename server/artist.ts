@@ -18,7 +18,7 @@ Reply with JSON only, keys in this order:
 
 "plan": first think like an artist, in 2 to 5 sentences: the parts, their sizes, and where each one sits relative to the others (what is on top, inside, touching, behind). Use the whole box.
 
-"shapes": the parts in drawing order, biggest first. Coordinates in a 100 x 100 box, x to the right, y DOWN; decimals are fine. Each shape has a "part" name and a "type":
+"shapes": the parts listed from BACK to FRONT: things behind first, things in front last. A closed shape (circle, ellipse, rect, closed polyline or path) hides the lines of earlier shapes inside it, so overlap parts freely and list the front one later (a head after the body it sits in front of; eyes after the head). Coordinates in a 100 x 100 box, x to the right, y DOWN; decimals are fine. Each shape has a "part" name and a "type":
 - {"part": "head", "type": "circle", "cx": 50, "cy": 30, "r": 12}
 - {"part": "body", "type": "ellipse", "cx": 50, "cy": 60, "rx": 18, "ry": 22}
 - {"part": "door", "type": "rect", "x": 44, "y": 70, "w": 12, "h": 20, "r": 2}   (r = rounded corners, optional)
@@ -28,8 +28,9 @@ Reply with JSON only, keys in this order:
 
 Rules:
 - The whole subject spans about 80 units of the box, centred.
-- 10 to 35 shapes: the main outlines, then the details that make it recognisable and fun (faces, windows, patterns, accessories).
-- Parts must connect properly: a head sits ON the neck or body, arms start AT the shoulders, nothing floats or overlaps by accident. Where a part is hidden behind another, draw only the visible part (use a path or an open polyline).
+- 12 to 35 shapes: the main outlines, then the details that make it recognisable and fun (faces, windows, patterns, accessories, hands, boots).
+- Parts must connect: a head sits on or overlaps the body, arms and legs start inside the body and overlap it a little, nothing floats.
+- Characters' arms, legs, tails and necks have thickness: draw them as ellipses or rounded rects (or closed curved paths), never as single lines. Single lines are only for things that really are thin: whiskers, sticks, strings, antennae.
 - Living things and characters have smooth, rounded shapes (circles, ellipses, Q and C curves), not boxes.
 - Outlines only: no shading, hatching, fills or text.`;
 

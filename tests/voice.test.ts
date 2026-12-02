@@ -11,6 +11,8 @@ import { calculate, formatNumber } from '../server/calculate';
 import { afterWakeWord } from '../server/wake';
 import { Artist, checkDrawing, parseDrawing } from '../server/artist';
 import { Drawer } from '../server/drawer';
+import { layeredSketch } from '../server/layers';
+import { sketchFromPaths } from '../server/actions';
 import { decodeImage, ImageArtist } from '../server/image-artist';
 import { heardText } from '../server/speech';
 import { PNG } from 'pngjs';
@@ -509,4 +511,26 @@ test('voice: POST /v1/draw turns words into G-code for a plotting script', async
   } finally {
     server.close();
   }
+});
+
+test('voice: parts in front hide the lines behind them', () => {
+  // A body, then a head in front of it: the body's outline inside the head disappears.
+  const body = 'M20 60 A30 25 0 1 0 80 60 A30 25 0 1 0 20 60 Z';
+  const head = 'M35 30 A15 15 0 1 0 65 30 A15 15 0 1 0 35 30 Z';
+  const ink = (sketch: { strokes: { x: number; y: number }[][] }) =>
+    sketch.strokes.reduce(
+      (sum, s) =>
+        sum + s.slice(1).reduce((t, p, i) => t + Math.hypot(p.x - s[i].x, p.y - s[i].y), 0),
+      0
+    );
+  const flat = sketchFromPaths([body, head])!;
+  const layered = layeredSketch([body, head])!;
+  assert.ok(ink(layered) < ink(flat) - 5, 'some of the body outline is hidden');
+  assert.ok(ink(layered) > ink(flat) * 0.7, 'but only the part behind the head');
+  // A frame listed last would hide everything: it's treated as background, hides nothing.
+  const frame = 'M0 0 H100 V100 H0 Z';
+  assert.equal(
+    Math.round(ink(layeredSketch([body, head, frame])!)),
+    Math.round(ink(layeredSketch([body, head])!) + 400)
+  );
 });

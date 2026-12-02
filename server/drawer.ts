@@ -1,8 +1,9 @@
 import type { Sketch } from '../lib/geometry/types';
 import type { PlotterSettings } from '../lib/plot';
-import { draw, sketchFromPaths, type ActionResult } from './actions';
+import { draw, type ActionResult } from './actions';
 import type { Artist } from './artist';
 import type { ImageArtist } from './image-artist';
+import { layeredSketch } from './layers';
 
 // Designs a new drawing from words ("an astronaut") and makes its G-code. Used by the kids'
 // brain (draw_new), by POST /v1/draw, and by `npm run draw`. A text model designs the shapes
@@ -31,7 +32,8 @@ export class Drawer {
       return { error: `The drawing failed: ${e instanceof Error ? e.message : e}` };
     }
     if ('error' in drawing) return drawing;
-    const sketch = sketchFromPaths(drawing.paths);
+    // Shapes come back to front: parts in front hide the lines behind them.
+    const sketch = layeredSketch(drawing.paths);
     return sketch
       ? { title: drawing.title || subject, sketch }
       : { error: 'The drawing was empty.' };
