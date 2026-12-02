@@ -30,7 +30,7 @@ Rules:
 - Draw what makes this subject itself, not a generic body: its real silhouette, as one closed path with Q or C curves when it isn't a simple circle (like the whale's body). Don't build every animal from a round head on a round body.
 - The whole subject spans about 80 units of the box, centred.
 - 12 to 35 shapes: the main outlines, then the details that make it recognisable and fun (faces, windows, patterns, accessories, hands, boots).
-- Parts must connect: a head sits on or overlaps the body, arms and legs start inside the body and overlap it a little, nothing floats.
+- Parts must connect: a head sits on or overlaps the body; ears, horns, hats, hair and antennae overlap the head so they grow out of it; arms and legs start inside the body and overlap it a little; nothing floats with a gap.
 - Characters' arms, legs, tails and necks have thickness: draw them as ellipses or rounded rects (or closed curved paths), never as single lines. Single lines are only for things that really are thin: whiskers, sticks, strings, antennae.
 - Living things and characters have smooth, rounded shapes (circles, ellipses, Q and C curves), not boxes.
 - Outlines only: no shading, hatching, fills or text.`;
