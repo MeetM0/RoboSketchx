@@ -170,8 +170,13 @@ export class Artist {
         // Thinking models (Gemini Flash, Claude, GPT) spend part of this on thinking. Groq's
         // rate limit counts it in full, so gpt-oss there keeps a smaller one.
         max_tokens: /gpt-oss/i.test(this.model) ? 4000 : 16000,
-        // Reasoning models draw better with more thought (Groq's gpt-oss takes this setting).
-        ...(/gpt-oss/i.test(this.model) ? { reasoning_effort: 'medium' as const } : {}),
+        // gpt-oss on Groq draws better with more thought. Gemini Flash thinks for minutes
+        // unless told not to, too long for a child waiting.
+        ...(/gpt-oss/i.test(this.model)
+          ? { reasoning_effort: 'medium' as const }
+          : /^gemini/i.test(this.model)
+            ? { reasoning_effort: 'low' as const }
+            : {}),
       };
       let response;
       try {

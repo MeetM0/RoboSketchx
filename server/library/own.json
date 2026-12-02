@@ -2,15 +2,34 @@
   {
     "id": "own-dinosaur-1",
     "name": "dinosaur",
-    "tags": ["stegosaurus", "dino", "dinosaurs"],
+    "tags": [
+      "stegosaurus",
+      "dino",
+      "dinosaurs"
+    ],
     "box": 100,
     "svg": "<path d=\"M7 47 Q17 57 29 49 L23 37 Q22 34 26 35 L39 40 L40 25 Q41 21 44 25 L53 35 L60 21 Q62 18 64 22 L68 33 Q69 20 77 14 Q85 8 92 14 Q98 20 95 29 Q93 37 82 37 Q79 37 76 36 Q76 42 82 50 Q89 60 82 71 L82 84 Q83 89 78 89 L69 89 Q65 89 66 84 L66 77 Q57 80 49 77 L48 85 Q48 89 44 89 L35 89 Q31 89 32 85 L34 72 Q24 68 22 61 Q11 59 7 47 Z\"/><ellipse cx=\"84\" cy=\"21\" rx=\"3.5\" ry=\"4.5\" fill=\"none\"/><ellipse cx=\"85\" cy=\"22\" rx=\"1.2\" ry=\"1.8\" fill=\"none\"/><circle cx=\"92\" cy=\"26\" r=\"0.8\" fill=\"none\"/><path d=\"M81 29 Q86 35 93 29\" fill=\"none\"/><path d=\"M79 28 Q80 26 82 28\" fill=\"none\"/><path d=\"M72 43 Q61 51 65 64 Q69 71 78 69\" fill=\"none\"/><ellipse cx=\"42\" cy=\"53\" rx=\"5\" ry=\"4\" fill=\"none\"/><ellipse cx=\"54\" cy=\"46\" rx=\"3.5\" ry=\"3\" fill=\"none\"/><ellipse cx=\"53\" cy=\"64\" rx=\"5\" ry=\"4\" fill=\"none\"/><path d=\"M36 89 Q36 83 40 85 L41 89 M70 89 Q70 83 74 85 L75 89\" fill=\"none\"/>"
   },
   {
     "id": "own-dinosaur-2",
     "name": "dinosaur",
-    "tags": ["stegosaurus", "dino", "dinosaurs"],
+    "tags": [
+      "stegosaurus",
+      "dino",
+      "dinosaurs"
+    ],
     "box": 100,
     "svg": "<path d=\"M 9 49 Q 17 57 28 52 Q 30 44 37 39 L 35 28 Q 36 25 39 27 L 49 35 L 52 20 Q 54 17 56 20 L 65 33 L 71 24 Q 74 22 75 26 L 77 36 Q 78 26 86 25 Q 96 25 96 36 Q 96 44 86 45 L 82 45 Q 88 56 83 67 Q 81 71 77 74 L 78 85 Q 78 88 74 88 L 66 88 Q 63 88 63 85 L 63 76 Q 56 78 49 76 L 48 85 Q 48 88 45 88 L 36 88 Q 33 88 34 84 L 35 73 Q 28 69 26 62 Q 13 62 8 52 Q 6 48 9 49 Z\" fill=\"none\"/><path d=\"M 83 33 C 83 30 88 30 88 33 C 88 37 83 37 83 33 Z\" fill=\"none\"/><path d=\"M 89 39 Q 91 41 94 39\" fill=\"none\"/><path d=\"M 76 43 Q 71 46 72 52\" fill=\"none\"/><path d=\"M 40 55 C 40 50 47 50 47 55 C 47 60 40 60 40 55 Z\" fill=\"none\"/><path d=\"M 53 62 C 53 58 59 58 59 62 C 59 66 53 66 53 62 Z\" fill=\"none\"/><path d=\"M 57 46 C 57 43 62 43 62 46 C 62 49 57 49 57 46 Z\" fill=\"none\"/><path d=\"M 39 84 L 39 88 M 44 84 L 44 88 M 68 84 L 68 88 M 73 84 L 73 88\" fill=\"none\"/><path d=\"M 85 29 Q 87 28 89 29\" fill=\"none\"/>"
+  },
+  {
+    "id": "own-party-hat",
+    "name": "party hat",
+    "tags": [
+      "birthday hat",
+      "party",
+      "hat"
+    ],
+    "box": 100,
+    "svg": "<path d=\"M30 88 L50 16 L70 88 Q50 96 30 88 Z\"/><path d=\"M35 70 Q50 76 65 70\" fill=\"none\"/><path d=\"M41 49 Q50 53 59 49\" fill=\"none\"/><circle cx=\"44\" cy=\"80\" r=\"2.5\" fill=\"none\"/><circle cx=\"56\" cy=\"81\" r=\"2.5\" fill=\"none\"/><circle cx=\"50\" cy=\"61\" r=\"2.5\" fill=\"none\"/><circle cx=\"50\" cy=\"40\" r=\"2\" fill=\"none\"/><circle cx=\"50\" cy=\"12\" r=\"6\"/>"
   }
 ]
